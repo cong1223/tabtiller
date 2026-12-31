@@ -26,6 +26,23 @@ async function refresh() {
       }
       row.append(b)
     }
+    if (busy) {
+      const take = document.createElement('button')
+      take.textContent = 'Take over'
+      take.onclick = async ()=>{
+        take.disabled = true
+        const result = await send({action:'cancel',url:id})
+        if (result.error) {
+          $('output').textContent = result.error
+          return
+        }
+        // Only a direct user gesture in the side panel may select a tab.
+        const current = await chrome.tabs.get(id).catch(()=>null)
+        if (current && current.groupId===tab.groupId && current.windowId===tab.windowId)
+          await chrome.tabs.update(id,{active:true})
+      }
+      row.append(take)
+    }
     rows.push(row)
   }
   $('main').replaceChildren(...rows)

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TabTiller",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Let local agents and scripts open, fill, and click in a dedicated background tab group.",
   "optional_permissions": [
     "management",

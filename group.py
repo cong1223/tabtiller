@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shlex
 import socket
@@ -65,6 +66,17 @@ def send(message):
     sys.stdout.buffer.flush()
 
 
+def staged_media(host, name):
+    if not isinstance(host, str) or not re.fullmatch(r"[a-z0-9-]+(?:[.][a-z0-9-]+)+", host):
+        raise ValueError("Specify the exact HTTPS hostname.")
+    if not isinstance(name, str) or Path(name).name != name or name.startswith(".") or name.lower().split(".")[-1] not in ("mp4", "mov", "webm", "png", "jpg", "jpeg", "webp"):
+        raise ValueError("Use a staged media filename without directories.")
+    path = HOME.resolve() / "TabTillerUploads" / host / name
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("Place a regular media file in ~/TabTillerUploads/HOST/.")
+    return str(path)
+
+
 def serve():
     import fcntl
     with (STATE / "lock").open("a") as lock, socket.socket(socket.AF_UNIX) as server:
@@ -83,9 +95,16 @@ def serve():
                     conn.settimeout(3)
                     try:
                         msg = json.loads(conn.makefile("rb").readline(16384))
-                        if not isinstance(msg, dict) or msg.get("action") not in ("open", "status", "start", "finish", "cancel", "click", "fill"):
+                        if not isinstance(msg, dict) or msg.get("action") not in ("open", "status", "start", "finish", "cancel", "click", "fill", "frames", "controls", "check", "upload"):
                             continue
-                        send({key:msg.get(key) for key in ("action","url","selector","value")})
+                        payload = {key:msg.get(key) for key in ("action","url","selector","value","document","host")}
+                        if msg["action"] == "upload":
+                            try:
+                                payload["value"] = staged_media(payload["host"], payload["value"])
+                            except (ValueError, OSError, RuntimeError):
+                                conn.sendall(b'{"error":"Invalid staged media file or hostname."}')
+                                continue
+                        send(payload)
                         if not select.select([sys.stdin.buffer], [], [], 8)[0]:
                             break
                         header = sys.stdin.buffer.read(4)
@@ -104,11 +123,19 @@ def serve():
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "uninstall", "open", "status", "start", "finish", "cancel", "click", "fill", "serve"])
+    parser.add_argument("action", choices=["install", "uninstall", "open", "status", "start", "finish", "cancel", "click", "fill", "serve", "frames", "controls", "check", "upload"])
     parser.add_argument("url", nargs="?", metavar="URL_OR_TAB_ID")
     parser.add_argument("selector", nargs="?")
     parser.add_argument("value", nargs="?")
+    parser.add_argument("--document", help="Exact document ID returned by frames")
+    parser.add_argument("--host", help="Destination HTTPS hostname for upload")
     args = parser.parse_args()
+    if args.action in ("upload", "check") and (not args.selector or not args.value):
+        parser.error("Provide a selector and value.")
+    if args.action == "upload" and not (args.host and args.document):
+        parser.error("Upload requires --host and --document.")
+    if args.document and args.action not in ("upload","fill","click","check","controls"):
+        parser.error("This command does not accept --document.")
     if args.action in ("fill","click") and not args.selector:
         parser.error("Provide a selector.")
     if args.action == "fill" and args.value is None:
@@ -121,10 +148,13 @@ def main():
         return serve()
     if args.action == "open" and (not args.url or len(json.dumps(args.url)) > 16000):
         parser.error("Provide a valid URL.")
-    if args.action in ("start", "finish", "cancel", "click", "fill") and not (args.url or "").isdigit():
+    if args.action in ("start", "finish", "cancel", "click", "fill", "frames", "controls", "check", "upload") and not (args.url or "").isdigit():
         parser.error("Provide the task tab ID returned by open.")
-    if args.action in ("start", "finish", "cancel", "click", "fill"):
-        if request({"action":"status"}).get("version") in (None, "0.3.0"):
+    if args.action in ("start", "finish", "cancel", "click", "fill", "frames", "controls", "check", "upload"):
+        version = request({"action":"status"}).get("version")
+        if (args.action in ("upload","controls","frames","check") or args.document) and (not version or tuple(map(int,version.split("."))) < (0,6,0)):
+            sys.exit("Reload TabTiller 0.6.0 or later before using this command.")
+        if version in (None, "0.3.0"):
             sys.exit("Reload TabTiller in chrome://extensions/ to enable task status.")
     print(json.dumps(request(vars(args))))
 

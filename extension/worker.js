@@ -1,4 +1,5 @@
 importScripts('tasks.js')
+const pageActions = ['click','fill','frames','controls','check','upload']
 const name = 'local.chrome_group.bridge'
 let port, online = false, queue = Promise.resolve()
 
@@ -16,7 +17,7 @@ function connect() {
   })
   channel.onMessage.addListener(msg => {
     if (msg.ready) { online = true; return }
-    if (!['open', 'status', 'start', 'finish', 'cancel', 'click', 'fill'].includes(msg.action)) return
+    if (!['open', 'status', 'start', 'finish', 'cancel', ...pageActions].includes(msg.action)) return
     run(msg).then(result => {
       if (port === channel) channel.postMessage(result)
     })
@@ -29,7 +30,7 @@ async function owned() {
   return tabs.filter(t => t && t.groupId !== -1 && groups[t.windowId] === t.groupId)
 }
 
-async function handle({action, url, enabled, selector, value}) {
+async function handle({action, url, enabled, selector, value, document, host}) {
   if (action === 'connect') {
     await chrome.storage.local.set({paused: !enabled})
     if (enabled) connect()
@@ -43,12 +44,12 @@ async function handle({action, url, enabled, selector, value}) {
   const tabs = await owned()
   const {running = []} = await chrome.storage.session.get('running')
   const pending = new Set(running.filter(id => tabs.some(t => t.id === id)))
-  if (['start','finish','cancel','click','fill'].includes(action)) {
+  if (['start','finish','cancel',...pageActions].includes(action)) {
     let task = tabs.find(t => t.id === Number(url))
     if (!task) throw Error('This tab is outside the current TabTiller group.')
-    if (action === 'fill' || action === 'click') {
+    if (pageActions.includes(action)) {
       if (!pending.has(task.id)) throw Error('Start a task first.')
-      return operate(task,action,selector,value ?? '')
+      return operate(task,action,selector,value ?? '',document,host)
     }
     if (action === 'start') {
       if ((await chrome.storage.local.get('paused')).paused) throw Error('Connection paused.')
@@ -117,6 +118,7 @@ function run(msg) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.url !== chrome.runtime.getURL('panel.html')) return
+  if (pageActions.includes(msg.action)) return
   run(msg).then(reply)
   return true
 })
@@ -162,7 +164,10 @@ chrome.debugger.onDetach.addListener(({tabId}) => {
   if (attached.delete(tabId)) run({action:'cancel',url:tabId})
 })
 chrome.tabs.onActivated.addListener(({tabId})=>{
-  if (attached.has(tabId)) run({action:'cancel',url:tabId})
+  if (!attached.has(tabId)) return
+  // Invalidate in-flight checks immediately, before the queue drains.
+  release(tabId)
+  run({action:'cancel',url:tabId})
 })
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true})
 chrome.runtime.onInstalled.addListener(()=>{
@@ -172,4 +177,16 @@ chrome.runtime.onInstalled.addListener(()=>{
 })
 chrome.contextMenus.onClicked.addListener(info=>{
   if (info.menuItemId==='background') run({action:'open',url:info.linkUrl})
+})
+
+async function showActivity() {
+  const {running=[]} = await chrome.storage.session.get('running')
+  await chrome.action.setBadgeBackgroundColor({color:'#6041ad'})
+  await chrome.action.setBadgeText({text:running.length ? String(running.length) : ''})
+  await chrome.action.setTitle({title:running.length
+    ? 'TabTiller working · '+running.length+' · Open panel to take over'
+    : 'TabTiller'})
+}
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area==='session' && changes.running) showActivity()
 })

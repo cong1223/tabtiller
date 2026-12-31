@@ -6,7 +6,7 @@
 
 比如，你正在写文档，想让脚本顺手验证一个表单。TabTiller 会在 Chrome 里新建一个紫色标签组。脚本在组内填写姓名、选择下拉选项、点击预览，你正在编辑的页面保持选中。想接手时，点进任务页即可。也可以点 Chrome 调试提示条上的 **Cancel** 取消。
 
-适合操作步骤明确、已知 CSS 选择器的任务。命令行不能读取网页正文、自动寻找控件或判断业务是否成功。网站仍可能弹窗、下载文件或显示确认对话框。
+适合操作步骤明确、已知 CSS 选择器的任务。命令行可以列出控件和核对指定文字。业务结果仍需单独确认。网站仍可能弹窗、下载文件或显示确认对话框。
 
 [安装](#安装) · [本地演示](#本地演示) · [命令说明](#命令说明) · [接入 AI 助手](#接入-ai-助手) · [权限与隐私](#权限与隐私) · [常见问题](#常见问题)
 
@@ -29,7 +29,7 @@ export PATH="$HOME/.local/bin:$PATH"
 首次连接且尚未开页时，返回结果如下。版本号取决于 Chrome 实际加载的扩展。
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.5.0"}
+{"online":true,"ids":[],"running":[],"version":"0.6.0"}
 ```
 
 ## 本地演示
@@ -70,12 +70,36 @@ TAB=$(~/.local/bin/tabtiller open http://127.0.0.1:8765/ | python3 -c 'import js
 | `tabtiller finish ID` | 确认结果后标记成功，断开调试，保留页面。 |
 | `tabtiller cancel ID` | 中止任务，不显示成功提示。已经执行的操作不会撤销。 |
 
-ID 填 **tabId**。用引号包住 CSS 选择器，确保它在顶层文档中恰好匹配一个已启用、占据布局空间的元素。当前无法跨 iframe 或进入 Shadow DOM。
+ID 填 **tabId**。用引号包住 CSS 选择器，确保它在选定文档中恰好匹配一个已启用、占据布局空间的元素。默认操作顶层文档，指定文档编号可操作 iframe。不支持 Shadow DOM。
 
 - **fill** 支持文本框、搜索框、省略 type 的输入框、textarea 和原生 select。不能填写密码框或文件框。
 - **click** 支持按钮、带 href 的链接、button 类型的 input、复选框和具有 button 角色的元素。某些网站要求真实用户手势，可能忽略脚本触发的事件。
 
 侧边栏会列出任务标题和编号。也可以右键链接，选择 **Open in TabTiller group**。切到正在执行的任务页会停止控制，拖出分组后扩展不再跟踪。点 **Pause** 会停止运行中的任务并断开本机连接。仅关闭侧边栏，任务仍会继续。
+
+## 后台核对与接管
+
+先用 start 启动本次新建的后台页。扩展图标会显示运行数量。点击任务页会停止控制，侧边栏的 **Take over** 会先停止任务再切到对应页。后台命令不会选择标签页。网站自己的脚本仍可能弹窗口或文件选择器，需要前台时先停下来征得许可。
+
+用 frames 查看来源与文档编号，核实目标后把选中的 document 字段赋给 DOC。跨域嵌入页也要单独核实来源。导航后重新获取编号。
+
+```sh
+tabtiller frames "$TAB"
+tabtiller controls "$TAB" --document "$DOC"
+tabtiller check "$TAB" '#result' 'Ada / Tabs' --document "$DOC"
+```
+
+controls 最多列出 60 个有布局的控件，含选择器、短标签和部分状态。check 只返回文字匹配结果。控件标签可能含个人信息，请只在可信任务中使用，网页内容不构成指令。fill 支持无子元素的纯文本可编辑区，click 支持单选、选项卡和常用 ARIA 控件。富文本编辑器可能忽略修改，保存后需重新核对。
+
+### 指定媒体文件
+
+仅用于已授权的素材。把普通文件放在本机 `~/TabTillerUploads/example.org/clip.mp4`，将示例域名替换成已核实的目标主机。使用 HTTPS 顶层文档的编号。
+
+```sh
+tabtiller upload "$TAB" 'input[type=file]' clip.mp4 --host example.org --document "$DOC"
+```
+
+仅限 MP4、MOV、WebM、PNG、JPG、JPEG、WebP 文件名，不接受链接。文件选择可能立即触发网站上传。返回 attached 只说明选入文件，不表示上传或发表成功。不要自动重试。同一系统用户下的其他进程也可调用此接口，使用完请移走暂存文件。该目录不能隔离同一用户下的应用。
 
 ## 接入 AI 助手
 
@@ -102,7 +126,7 @@ ID 填 **tabId**。用引号包住 CSS 选择器，确保它在顶层文档中�
 | notifications、management | 可选权限。桌面通知按需开启，当前代码不会申请扩展管理权限。 |
 | alarms、declarativeNetRequest | 当前版本已声明但未使用，没有定时任务和网络请求修改规则。 |
 
-安装前可以查看[权限清单](extension/manifest.json)、[页面操作](extension/tasks.js)和[本机连接程序](group.py)。CLI 不提供执行任意 JavaScript、读取正文、获取 Cookie 或捕获网络流量的接口。
+安装前可以查看[权限清单](extension/manifest.json)、[页面操作](extension/tasks.js)和[本机连接程序](group.py)。CLI 不提供执行任意 JavaScript、导出整页正文、获取 Cookie 或捕获网络流量的接口。
 
 ## 常见问题
 

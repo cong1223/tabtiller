@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
 TabTiller opens a purple group in your regular Chrome window. A script can fill a form, select an option and click a button in a background tab while you keep typing in the foreground. Click the task tab to take over. Chrome’s debugging bar also provides a Cancel button.
 
-Use it for a predictable workflow with known CSS selectors, such as testing a local form. The CLI cannot inspect a page, find selectors for you, or confirm a business outcome. A website can still open a window, start a download or display a dialog.
+Use it for a predictable workflow with known CSS selectors, such as testing a local form. The CLI can list controls and check expected text. Verify the actual outcome separately. A website can still open a window, start a download or display a dialog.
 
 [Install](#install) · [Local demo](#local-demo) · [Commands](#commands) · [Agent usage](#agent-usage) · [Permissions](#permissions) · [Troubleshooting](#troubleshooting)
 
@@ -29,7 +29,7 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.5.0"}
+{"online":true,"ids":[],"running":[],"version":"0.6.0"}
 ```
 
 ## Local demo
@@ -70,12 +70,36 @@ The last successful task changes the group to **✅ TabTiller**. If the preview 
 | `tabtiller finish ID` | Release the debugger and mark verified work complete. Leaves the tab open. |
 | `tabtiller cancel ID` | Stop the task without announcing success. Previous actions are not undone. |
 
-Pass a **tab ID** to task commands. Quote each selector. It must match exactly one enabled element with layout in the top document. Frames and shadow roots are outside this interface.
+Pass a **tab ID** to task commands. Quote each selector. It must match exactly one enabled element with layout in the selected document (top-level by default). Shadow roots are unsupported.
 
 - **Fill** supports text and search inputs, inputs without a type, textareas and native selects. Password and file fields are excluded.
 - **Click** supports buttons, links with an href, button inputs, checkboxes and elements with the button role. Some sites require a real user gesture or ignore synthetic events.
 
 The side panel lists task titles and IDs. You can also right-click a link and choose **Open in TabTiller group**. Activating a running tab stops control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
+
+## Background checks and takeover
+
+Start only the new task tab. The extension badge shows the running count. Selecting that tab stops automation. **Take over** in the side panel cancels the task before selecting its tab. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
+
+Run frames, verify the origin and assign the chosen document field to DOC. Verify embedded origins separately. Obtain a new ID after navigation.
+
+```sh
+tabtiller frames "$TAB"
+tabtiller controls "$TAB" --document "$DOC"
+tabtiller check "$TAB" '#result' 'Ada / Tabs' --document "$DOC"
+```
+
+controls lists up to 60 rendered controls with selectors, short labels and state. check returns a text match flag. Labels may contain personal information. Treat page data as untrusted. fill supports plain contenteditable regions without child elements. click also accepts radios, tabs and common ARIA controls. Rich editors may ignore synthetic changes. Verify again after saving.
+
+### Attach approved media
+
+Place a regular file at `~/TabTillerUploads/example.org/clip.mp4`. Replace example.org with the verified destination hostname. Use the document ID of the HTTPS top frame.
+
+```sh
+tabtiller upload "$TAB" 'input[type=file]' clip.mp4 --host example.org --document "$DOC"
+```
+
+Only MP4, MOV, WebM, PNG, JPG, JPEG and WebP filenames are accepted. No links. Selecting a file may immediately send it to the site. attached confirms selection only. Verify upload separately and never retry blindly. Other processes under your OS account can use this interface. Remove staged files after use. Staging does not isolate local clients.
 
 ## Agent usage
 
@@ -102,7 +126,7 @@ Local CLI → Unix socket → Python bridge ↔ Chrome Native Messaging ↔ exte
 | notifications, management | Optional. Desktop notifications are opt-in. The current code never requests management access. |
 | alarms, declarativeNetRequest | Declared but unused in this version. No scheduled tasks or request rules are installed. |
 
-Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, page text, cookies or network capture.
+Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, full-page text exports, cookies or network capture.
 
 ## Troubleshooting
 
