@@ -1,10 +1,9 @@
 {
   "manifest_version": 3,
   "name": "TabTiller",
-  "version": "0.6.0",
-  "description": "Let local agents and scripts open, fill, and click in a dedicated background tab group.",
+  "version": "0.6.1",
+  "description": "Run local scripts in grouped background tabs. Requires Chrome on macOS and a separate Python helper for automation.",
   "optional_permissions": [
-    "management",
     "notifications"
   ],
   "permissions": [
@@ -14,8 +13,6 @@
     "tabGroups",
     "webNavigation",
     "storage",
-    "alarms",
-    "declarativeNetRequest",
     "nativeMessaging",
     "sidePanel",
     "contextMenus"

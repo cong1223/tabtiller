@@ -1,0 +1,14 @@
+TabTiller groups background tabs for scripts and local AI tools on macOS. Keep typing in your current tab while a task fills a test form, selects an option or checks the result.
+
+Getting started
+• Open the side panel to create a background tab, or right-click a link and choose Open in TabTiller group.
+• For automation, install the separate open-source Python helper from https://github.com/cong1223/tabtiller#install. Requires macOS and Python 3.9 or later. The extension does not include an AI model or the helper.
+• Use the included local demo to try a form without a website account.
+
+Control the task
+• Only tabs created by TabTiller and still in their assigned group can start tasks. Selecting a running tab stops automation. The side panel also offers Take over and Pause.
+• List controls, target a specific document, check expected text or attach a staged image or video to a file input on the specified HTTPS host. Websites may upload files immediately or open their own dialogs.
+• Chrome displays a debugging notice during tasks. The debugger connects to the task tab for session control and media selection.
+
+Privacy and limits
+The helper communicates locally. Tools under your macOS account share access to the bridge and browser profile. Use only trusted tools and websites. Do not pass secrets. Check results before submitting changes. Cancel stops future actions but cannot undo completed ones.

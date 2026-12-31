@@ -12,7 +12,7 @@
 
 ## 安装
 
-当前支持 **macOS**。需要允许加载本地扩展的 Google Chrome、Git 和 Python 3.9 或更高版本。日常使用只依赖 Python 标准库，开发测试才需要 Node.js 和 Playwright。
+当前支持 **macOS**。需要Google Chrome、Git 和 Python 3.9 或更高版本。日常使用只依赖 Python 标准库，开发测试才需要 Node.js 和 Playwright。
 
 ```sh
 git clone https://github.com/cong1223/tabtiller.git
@@ -20,6 +20,10 @@ cd tabtiller
 python3 group.py install
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+**商店版**（上架后可用）也需要上述本地助手才能运行自动化。保留仓库，旧用户重新执行 `python3 group.py install` 注册商店 ID。商店版跳过第 1、2 步，直接从第 3 步连接。不要同时启用两个版本。
+
+[隐私政策](PRIVACY.md)
 
 1. 在 Chrome 地址栏打开 `chrome://extensions/`，开启「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择安装命令打印的 [extension](extension/) 目录。安装后请保留整个仓库。
@@ -29,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 首次连接且尚未开页时，返回结果如下。版本号取决于 Chrome 实际加载的扩展。
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.6.0"}
+{"online":true,"ids":[],"running":[],"version":"0.6.1"}
 ```
 
 ## 本地演示
@@ -123,8 +127,7 @@ tabtiller upload "$TAB" 'input[type=file]' clip.mp4 --host example.org --documen
 | tabs、tabGroups、storage | 跟踪任务页、显示标题、维护分组和保存偏好。 |
 | scripting、webNavigation、所有 HTTP(S) 网站 | 核对目标文档并执行限定的页面动作。任务完成时可在同一窗口的前台网页显示四秒提示，可手动关闭或在侧边栏禁用。 |
 | nativeMessaging、sidePanel、contextMenus | 连接本机程序，提供侧边栏和右键菜单。 |
-| notifications、management | 可选权限。桌面通知按需开启，当前代码不会申请扩展管理权限。 |
-| alarms、declarativeNetRequest | 当前版本已声明但未使用，没有定时任务和网络请求修改规则。 |
+| notifications | 可选，用于用户主动开启的桌面通知。 |
 
 安装前可以查看[权限清单](extension/manifest.json)、[页面操作](extension/tasks.js)和[本机连接程序](group.py)。CLI 不提供执行任意 JavaScript、导出整页正文、获取 Cookie 或捕获网络流量的接口。
 
@@ -162,3 +165,5 @@ node test.cjs
 已有 Chrome for Testing 时，可用环境变量 `CHROME` 指定可执行文件。测试使用临时个人资料，覆盖分组复用、前台焦点、取消、重连及演示表单。提交问题时请提供操作系统、Chrome 和扩展版本、去除敏感内容的失败命令及预期行为。
 
 本项目采用 [MIT 许可证](LICENSE)。
+
+运行 `python3 scripts/package.py` 可生成去除开发公钥的商店 ZIP，输出到 `dist/`。

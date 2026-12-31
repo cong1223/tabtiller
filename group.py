@@ -28,13 +28,16 @@ EXT_ID = hashlib.sha256(PUBLIC_KEY).hexdigest()[:32].translate(
     str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
 
 
-def manifest():
+STORE_ID = "hnadlgebdmkpdaabncfnhkmhjmikjgeb"
+
+
+def manifest(ids=(EXT_ID, STORE_ID)):
     return dict(name=NAME, description="Chrome Group local bridge", path=str(HOST),
-                type="stdio", allowed_origins=[f"chrome-extension://{EXT_ID}/"])
+                type="stdio", allowed_origins=[f"chrome-extension://{item}/" for item in ids])
 
 
 def install(remove=False):
-    if MANIFEST.exists() and json.loads(MANIFEST.read_text()) != manifest():
+    if MANIFEST.exists() and json.loads(MANIFEST.read_text()) not in (manifest(), manifest((EXT_ID,))):
         sys.exit("Another installation owns this connection. No changes made.")
     script = ROOT / "group.py"
     ours = COMMAND.is_symlink() and COMMAND.resolve() == script

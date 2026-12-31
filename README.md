@@ -12,7 +12,7 @@ Use it for a predictable workflow with known CSS selectors, such as testing a lo
 
 ## Install
 
-Use **macOS**, Google Chrome with unpacked extensions enabled, Git and Python 3.9 or later. The Python bridge uses only the standard library. Node and Playwright are needed only for development tests.
+Use **macOS**, Google Chrome, Git and Python 3.9 or later. The Python bridge uses only the standard library. Node and Playwright are needed only for development tests.
 
 ```sh
 git clone https://github.com/cong1223/tabtiller.git
@@ -20,6 +20,10 @@ cd tabtiller
 python3 group.py install
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+**Chrome Web Store users** (once available) also need the helper above for automation. Keep the checkout and rerun `python3 group.py install` when switching from an older release to register the store ID. Skip steps 1 and 2 and connect in step 3. Enable only one copy at a time.
+
+[Privacy policy](PRIVACY.md)
 
 1. Open `chrome://extensions/` and enable **Developer mode**.
 2. Choose **Load unpacked** and select the [extension](extension/) directory printed by the installer. Keep the checkout in place.
@@ -29,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.6.0"}
+{"online":true,"ids":[],"running":[],"version":"0.6.1"}
 ```
 
 ## Local demo
@@ -123,8 +127,7 @@ Local CLI → Unix socket → Python bridge ↔ Chrome Native Messaging ↔ exte
 | tabs, tabGroups, storage | Track IDs, display task titles, group pages and remember preferences. |
 | scripting, webNavigation, all HTTP(S) sites | Check the target document and perform fixed actions. A dismissible four-second completion banner can appear on the active page in the same window. Disable it in the side panel. |
 | nativeMessaging, sidePanel, contextMenus | Connect the local bridge and provide browser controls. |
-| notifications, management | Optional. Desktop notifications are opt-in. The current code never requests management access. |
-| alarms, declarativeNetRequest | Declared but unused in this version. No scheduled tasks or request rules are installed. |
+| notifications | Optional desktop notifications enabled by the user. |
 
 Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, full-page text exports, cookies or network capture.
 
@@ -162,3 +165,5 @@ node test.cjs
 Set `CHROME` to a Chrome for Testing executable if you already have one. The suite uses a temporary profile and checks group reuse, focus, cancellation, reconnection and the demo controls. When reporting a bug, include the OS, Chrome and extension versions, the failing command with sensitive values removed, and the expected behavior.
 
 Released under the [MIT License](LICENSE).
+
+Run `python3 scripts/package.py` to build the store ZIP in `dist/` without the development key.
