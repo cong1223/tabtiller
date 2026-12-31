@@ -1,4 +1,17 @@
 const attached = new Set()
+
+// Keep renderer-dependent setup and optional completion UI off the bridge deadline.
+async function withTimeout(operation, ms) {
+  let timer
+  try {
+    return await Promise.race([operation, new Promise((_, reject)=>{
+      timer = setTimeout(()=>reject(Error('Browser operation timed out.')), ms)
+    })])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function release(tabId) {
   if (!attached.delete(tabId)) return
   await chrome.debugger.detach({tabId}).catch(()=>{})
@@ -10,7 +23,7 @@ async function attachTask(tab) {
   await chrome.debugger.attach({tabId:tab.id},'1.3')
   attached.add(tab.id)
   try {
-    await chrome.debugger.sendCommand({tabId:tab.id},'Page.enable')
+    await withTimeout(chrome.debugger.sendCommand({tabId:tab.id},'Page.enable'), 5000)
     await ensureBackground(tab)
   } catch (e) {
     await release(tab.id)
@@ -26,7 +39,7 @@ async function ensureBackground(tab) {
     throw Error('Task changed, loading or taken over. Check before continuing.')
 }
 
-async function attachMedia(tab,frame,selector,file,host) {
+async function attachMedia(tab,frame,selector,file,host,signal) {
   const origin = 'https://' + host
   if (frame.frameId !== 0 || new URL(tab.url).origin !== origin || !file)
     throw Error('Upload requires a matching top-level HTTPS document.')
@@ -44,11 +57,12 @@ async function attachMedia(tab,frame,selector,file,host) {
   if (latest?.documentId !== frame.documentId || latest.url !== tab.url)
     throw Error('Page changed before upload.')
   await ensureBackground(tab)
+  signal.throwIfAborted()
   await command('DOM.setFileInputFiles',{nodeId,files:[file]})
   return {attached:true}
 }
 
-async function operate(tab,action,selector,value,documentId,host) {
+async function operate(tab,action,selector,value,documentId,host,signal) {
   await ensureBackground(tab)
   const frames = (await chrome.webNavigation.getAllFrames({tabId:tab.id}) || [])
     .filter(f=>f.documentId && f.documentLifecycle==='active' && /^https?:/.test(f.url))
@@ -61,9 +75,11 @@ async function operate(tab,action,selector,value,documentId,host) {
   if (!frame) throw Error('Document no longer available.')
   if (action==='upload') {
     if (!documentId) throw Error('Specify a document.')
-    return attachMedia(tab,frame,selector,value,host)
+    signal.throwIfAborted()
+    return attachMedia(tab,frame,selector,value,host,signal)
   }
   await ensureBackground(tab)
+  signal.throwIfAborted()
   const [reply] = await chrome.scripting.executeScript({
     target:{tabId:tab.id,documentIds:[frame.documentId]},args:[action,selector,value],
     func:(action,selector,value)=>{
@@ -126,7 +142,7 @@ async function toast(windowId) {
   const [front] = await chrome.tabs.query({active:true,windowId})
   if (!front || !/^https?:/.test(front.url) || front.incognito) return false
   try {
-    await chrome.scripting.executeScript({
+    await withTimeout(chrome.scripting.executeScript({
       target:{tabId:front.id},
       func:()=>{
         if (document.hidden) return
@@ -143,7 +159,7 @@ async function toast(windowId) {
         document.documentElement.append(host)
         setTimeout(()=>host.remove(),4000)
       }
-    })
+    }), 2000)
     return true
   } catch { return false }
 }

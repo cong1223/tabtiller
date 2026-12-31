@@ -1,7 +1,7 @@
 const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const {execFileSync} = require('node:child_process')
+const {execFileSync,execFile} = require('node:child_process')
 const fs = require('node:fs')
 const ext = path.resolve(__dirname, 'extension')
 const home = fs.mkdtempSync('/tmp/wxg-')
@@ -16,6 +16,11 @@ const cli = (...args) => from(other,'.agent-b',...args)
 ;(async()=>{
  const id = install('install').split('\n')[1]
  const google=path.join(home,'Library/Application Support/Google')
+ // Only the disposable profile's helper writes this PID.
+ const launch=path.join(home,'Library/Application Support/ChromeGroup/launch')
+ const pid=path.join(home,'bridge.pid')
+ const launcher=fs.readFileSync(launch,'utf8').replace('exec ', ()=> 'echo $$ > "' + pid + '"\nexec ')
+ fs.writeFileSync(launch,launcher)
 
  const ctx = await chromium.launchPersistentContext(path.join(google,'Chrome'),{
   executablePath:process.env.CHROME,channel:'chromium',headless:true,env,
@@ -25,6 +30,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
   assert.equal(sw.url().split('/')[2],id)
   const page = ctx.pages()[0]
   await page.goto('chrome-extension://'+id+'/panel.html')
+  await require('./test-panel.cjs')(page)
   const active = ()=>sw.evaluate(async()=> (await chrome.tabs.query({active:true}))[0].id)
   // Let Playwright fulfill intercepted requests before the synchronous CLI blocks Node.
   const waitLoaded = async ids=>{
@@ -69,6 +75,9 @@ const cli = (...args) => from(other,'.agent-b',...args)
     console.log('PASS different cwd and AGENT_HOME share group')
     await page.click('#link')
     await page.waitForFunction(()=>document.querySelector('div').textContent==='Disconnected')
+    await new Promise(resolve=>setTimeout(resolve,900))
+    assert.equal(await page.locator('#link').textContent(),'Connect')
+    assert.throws(()=>cli('status'),/Disconnected/)
     await page.click('#link')
     await page.waitForFunction(()=>document.querySelector('div').textContent==='Connected',null,{timeout:4000})
     console.log('PASS native messaging, pause, reconnect')
@@ -76,6 +85,43 @@ const cli = (...args) => from(other,'.agent-b',...args)
     await waitLoaded(old)
     const mark = (action,id)=>JSON.parse(cli(action,String(id)))
     const title = ()=>sw.evaluate(async()=> (await chrome.tabGroups.query({}))[0].title)
+    assert.equal(mark('start',old[0]).remaining,1)
+    const waitLink = state=>page.waitForFunction(state=>document.querySelector('footer div').textContent===state,
+      state,{timeout:5000})
+    // The dead connection must not leave the queue parked on a hung renderer.
+    await sw.evaluate(()=>{
+      const execute=chrome.scripting.executeScript
+      globalThis.started = new Promise(resolve=>{
+        chrome.scripting.executeScript=()=>{
+          chrome.scripting.executeScript=execute
+          resolve()
+          return new Promise(()=>{})
+        }
+      })
+    })
+    const blocked = new Promise(resolve=>execFile(path.join(home,'.local/bin/tabtiller'),
+      ['controls',String(old[0])],{env},error=>resolve(error)))
+    await sw.evaluate(()=>Promise.race([globalThis.started,new Promise((_,reject)=>
+      setTimeout(()=>reject(Error('The test action did not start.')),4000))]))
+    await waitLink('Connected')
+    // Fail the first restart, then restore the launcher while recovery is pending.
+    const firstPid=fs.readFileSync(pid,'utf8')
+    fs.writeFileSync(launch,launcher.replace('exec ', 'exit 1\nexec '))
+    assert.ok(Number.isSafeInteger(Number(firstPid)) && Number(firstPid)>1)
+    process.kill(Number(firstPid),'SIGTERM')
+    assert.ok(await blocked)
+    await waitLink('Disconnected')
+    const deadline=Date.now()+4000
+    while (fs.readFileSync(pid,'utf8')===firstPid && Date.now()<deadline)
+      await new Promise(resolve=>setTimeout(resolve,50))
+    assert.notEqual(fs.readFileSync(pid,'utf8'),firstPid,'No restart after the helper exited')
+    fs.writeFileSync(launch,launcher)
+    await waitLink('Connected')
+    assert.deepEqual(JSON.parse(cli('status')).running,[])
+    assert.throws(()=>cli('frames',String(old[0])),/Start a task/)
+    assert.equal(await active(),initial)
+    assert.equal(await title(),'TabTiller')
+    console.log('PASS bridge crash, failed first restart, automatic recovery without resuming tasks')
     assert.equal(mark('start',old[0]).remaining,1)
     assert.equal(mark('start',old[1]).remaining,2)
     assert.equal(await title(),'▶ TabTiller · 2')
@@ -106,12 +152,46 @@ const cli = (...args) => from(other,'.agent-b',...args)
     mark('start',key)
     assert.equal(JSON.parse(cli('fill',key,'#name','Ada')).ok,true)
     assert.equal(JSON.parse(cli('fill',key,'#topic','tabs')).ok,true)
+    // A slow script used to tear down the entire connection after eight seconds.
+    await sw.evaluate(()=>{
+      const execute=chrome.scripting.executeScript
+      chrome.scripting.executeScript=async options=>{
+        chrome.scripting.executeScript=execute
+        await new Promise(resolve=>setTimeout(resolve,8500))
+        return execute(options)
+      }
+    })
+    const beforeSlow=fs.readFileSync(pid,'utf8')
     assert.equal(JSON.parse(cli('click',key,'#preview')).ok,true)
+    assert.equal(fs.readFileSync(pid,'utf8'),beforeSlow)
+    console.log('PASS slow page action keeps original helper')
     assert.equal(await sw.evaluate(async id=>(await chrome.tabs.get(id)).title,next.tabId),'Ada / Tabs')
     assert.equal(mark('finish',key).overlay,true)
     assert.equal(await page.evaluate(()=>document.activeElement.id),'field')
     assert.equal(await active(),initial)
     assert.equal(await page.evaluate(()=>[...document.documentElement.children].some(el=>el.style.zIndex==='2147483647')),true)
+    // The same queue also runs the debugger handshake and completion banner.
+    await sw.evaluate(()=>{
+      const command = chrome.debugger.sendCommand
+      chrome.debugger.sendCommand = (...args)=>{
+        if (args[1]!=='Page.enable') return command(...args)
+        chrome.debugger.sendCommand = command
+        return new Promise(()=>{})
+      }
+    })
+    assert.throws(()=>mark('start',key),/timed out/i)
+    assert.deepEqual(JSON.parse(cli('status')).running,[])
+    mark('start',key)
+    await sw.evaluate(()=>{
+      const execute = chrome.scripting.executeScript
+      chrome.scripting.executeScript = ()=>{
+        chrome.scripting.executeScript = execute
+        return new Promise(()=>{})
+      }
+    })
+    assert.equal(mark('finish',key).overlay,false)
+    assert.equal(fs.readFileSync(pid,'utf8'),beforeSlow)
+    console.log('PASS unresponsive debugger and completion banner release the task queue')
     mark('start',key)
     mark('cancel',key)
     await new Promise(resolve=>setTimeout(resolve,300))

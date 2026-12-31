@@ -33,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 首次连接且尚未开页时，返回结果如下。版本号取决于 Chrome 实际加载的扩展。
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.6.1"}
+{"online":true,"ids":[],"running":[],"version":"0.6.2"}
 ```
 
 ## 本地演示
@@ -80,6 +80,8 @@ ID 填 **tabId**。用引号包住 CSS 选择器，确保它在选定文档中�
 - **click** 支持按钮、带 href 的链接、button 类型的 input、复选框和具有 button 角色的元素。某些网站要求真实用户手势，可能忽略脚本触发的事件。
 
 侧边栏会列出任务标题和编号。也可以右键链接，选择 **Open in TabTiller group**。切到正在执行的任务页会停止控制，拖出分组后扩展不再跟踪。点 **Pause** 会停止运行中的任务并断开本机连接。仅关闭侧边栏，任务仍会继续。
+
+已建立的连接异常中断后，TabTiller 会停止任务，最多尝试重连 4 次。手动点 **Pause** 会关闭自动重连。若侧边栏仍显示 **Disconnected**，可点 **Connect**。命令等待 20 秒后超时，请先核对页面结果再决定是否重试。助手会再等最多 5 秒，丢弃迟到的回复，仍无回复时重置连接。重连不会重复执行命令或自动重启任务。
 
 ## 后台核对与接管
 
@@ -159,6 +161,7 @@ tabtiller upload "$TAB" 'input[type=file]' clip.mp4 --host example.org --documen
 ```sh
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
+python3 -m unittest -v test_bridge
 node test.cjs
 ```
 

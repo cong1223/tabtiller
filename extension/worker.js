@@ -3,25 +3,73 @@ const pageActions = ['click','fill','frames','controls','check','upload']
 const name = 'local.chrome_group.bridge'
 let port, online = false, queue = Promise.resolve()
 
-function connect() {
+const retryDelays = [500, 1000, 2000, 4000]
+let retryTimer, generation = 0, activeAction
+
+function setOnline(value) {
+  online = value
+  // Wake open panels even when there are no running tabs to update.
+  chrome.storage.session.set({online}).catch(console.warn)
+}
+
+function disconnect() {
+  const channel = port
+  port = undefined
+  setOnline(false)
+  channel?.disconnect()
+  activeAction?.controller.abort()
+  queue = queue.then(stopAll).catch(console.warn)
+}
+
+function retry(attempt) {
+  if (attempt < 0 || attempt >= retryDelays.length) return
+  retryTimer = setTimeout(()=>start(attempt + 1).catch(console.warn), retryDelays[attempt])
+}
+
+function connect(attempt = -1) {
   if (port) return
-  const channel = chrome.runtime.connectNative(name)
+  let channel
+  try {
+    channel = chrome.runtime.connectNative(name)
+  } catch (e) {
+    retry(attempt)
+    throw e
+  }
   port = channel
+  const lost = () => {
+    if (port !== channel) return
+    // Only retry a previously working bridge, never replay the task.
+    const next = online ? 0 : attempt
+    disconnect()
+    retry(next)
+  }
+  const handshake = setTimeout(lost, 5000)
   channel.onDisconnect.addListener(() => {
     console.debug(chrome.runtime.lastError?.message)
-    if (port === channel) {
-      online = false
-      port = undefined
-      queue = queue.then(stopAll).catch(console.warn)
-    }
+    clearTimeout(handshake)
+    lost()
   })
   channel.onMessage.addListener(msg => {
-    if (msg.ready) { online = true; return }
-    if (!['open', 'status', 'start', 'finish', 'cancel', ...pageActions].includes(msg.action)) return
-    run(msg).then(result => {
+    if (port !== channel) return
+    if (msg.ready) {
+      clearTimeout(handshake)
+      setOnline(true)
+      return
+    }
+    if (!online || !['open', 'status', 'start', 'finish', 'cancel', ...pageActions].includes(msg.action)) return
+    run(msg, channel).then(result => {
       if (port === channel) channel.postMessage(result)
-    })
+    }).catch(lost)
   })
+}
+
+async function setConnection(enabled) {
+  const current = ++generation
+  clearTimeout(retryTimer)
+  if (!enabled) disconnect()
+  await chrome.storage.local.set({paused: !enabled})
+  if (enabled && current === generation) connect()
+  return {online}
 }
 
 async function owned() {
@@ -30,26 +78,27 @@ async function owned() {
   return tabs.filter(t => t && t.groupId !== -1 && groups[t.windowId] === t.groupId)
 }
 
-async function handle({action, url, enabled, selector, value, document, host}) {
-  if (action === 'connect') {
-    await chrome.storage.local.set({paused: !enabled})
-    if (enabled) connect()
-    else {
-      await stopAll()
-      port?.disconnect()
-      port = undefined
-      online = false
-    }
-  }
+async function handle({action, url, selector, value, document, host}, channel) {
   const tabs = await owned()
   const {running = []} = await chrome.storage.session.get('running')
   const pending = new Set(running.filter(id => tabs.some(t => t.id === id)))
+  if (channel && channel !== port) throw Error('Connection lost.')
   if (['start','finish','cancel',...pageActions].includes(action)) {
     let task = tabs.find(t => t.id === Number(url))
     if (!task) throw Error('This tab is outside the current TabTiller group.')
     if (pageActions.includes(action)) {
       if (!pending.has(task.id)) throw Error('Start a task first.')
-      return operate(task,action,selector,value ?? '',document,host)
+      // A hung renderer must not hold stopAll or the next connection's queue.
+      const controller = new AbortController()
+      activeAction = {tabId:task.id, controller}
+      try {
+        const stopped = new Promise((_, reject)=>{
+          controller.signal.onabort = ()=>reject(Error('Task stopped. Check the page before retrying.'))
+        })
+        return await Promise.race([operate(task,action,selector,value ?? '',document,host,controller.signal), stopped])
+      } finally {
+        activeAction = undefined
+      }
     }
     if (action === 'start') {
       if ((await chrome.storage.local.get('paused')).paused) throw Error('Connection paused.')
@@ -60,6 +109,7 @@ async function handle({action, url, enabled, selector, value, document, host}) {
         if (task.active || task.groupId !== groupId) throw Error('Tab moved or activated.')
       }
       if (task.status==='loading' || !task.url) throw Error('Page still loading. Try Start again.')
+      if (!online || (channel && port !== channel)) throw Error('Connection lost.')
       await attachTask(task)
       pending.add(task.id)
     }
@@ -80,10 +130,10 @@ async function handle({action, url, enabled, selector, value, document, host}) {
     let notified = false
     if (done && (await chrome.storage.local.get('alerts')).alerts && chrome.notifications) {
       try {
-        await chrome.notifications.create('done-' + task.groupId, {
+        await withTimeout(chrome.notifications.create('done-' + task.groupId, {
           type:'basic', iconUrl:chrome.runtime.getURL('icon.png'),
           title:'TabTiller finished', message:'Your task is ready in the TabTiller group.', silent:true
-        })
+        }), 2000)
         notified = true
       } catch { /* Completion still counts when system notifications are unavailable. */ }
     }
@@ -98,6 +148,7 @@ async function handle({action, url, enabled, selector, value, document, host}) {
   const {groups = {}} = await chrome.storage.session.get('groups')
   const groupId = groups[win.id]
   const existing = tabs.some(t => t.windowId === win.id && t.groupId === groupId)
+  if (channel && port !== channel) throw Error('Connection lost.')
   const tab = await chrome.tabs.create({active:false, windowId:win.id, url:target.href})
   try {
     const id = await chrome.tabs.group({tabIds:[tab.id], ...(existing ? {groupId} : {})})
@@ -112,8 +163,13 @@ async function handle({action, url, enabled, selector, value, document, host}) {
   }
 }
 
-function run(msg) {
-  queue = queue.then(() => handle(msg)).catch(e => ({error:e.message}))
+function run(msg, channel) {
+  // Connection controls and status must stay usable during a slow page operation.
+  if (msg.action === 'connect') return setConnection(msg.enabled).catch(e => ({error:e.message}))
+  if (msg.action === 'status') return handle(msg).catch(e => ({error:e.message}))
+  if (msg.action === 'cancel' && activeAction?.tabId === Number(msg.url))
+    activeAction.controller.abort()
+  queue = queue.then(() => handle(msg, channel)).catch(e => ({error:e.message}))
   return queue
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -122,11 +178,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   run(msg).then(reply)
   return true
 })
-async function start() {
-  if (!(await chrome.storage.local.get('paused')).paused) connect()
+async function start(attempt = -1) {
+  const current = generation
+  const {paused} = await chrome.storage.local.get('paused')
+  if (!paused && current === generation) connect(attempt)
 }
-chrome.runtime.onStartup.addListener(start)
-chrome.runtime.onInstalled.addListener(start)
+chrome.runtime.onStartup.addListener(()=>start())
+chrome.runtime.onInstalled.addListener(()=>start())
 
 async function reconcile() {
   const {running = [], groups = {}} = await chrome.storage.session.get(['running','groups'])

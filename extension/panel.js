@@ -1,10 +1,48 @@
 const $ = selector => document.querySelector(selector)
-const send = msg => chrome.runtime.sendMessage(msg)
+const link = $('#link')
+let revision = 0, online = false
+async function send(msg) {
+  let timer
+  try {
+    let reply = chrome.runtime.sendMessage(msg)
+    if (msg.action === 'status' || msg.action === 'connect') {
+      reply = Promise.race([reply, new Promise(resolve=>{
+        timer = setTimeout(()=>resolve({error:'Connection check timed out.'}), 3000)
+      })])
+    }
+    return await reply || {error:'No reply from TabTiller.'}
+  } catch (e) {
+    return {error:e.message || 'Could not reach TabTiller.'}
+  } finally {
+    clearTimeout(timer)
+  }
+}
+link.onclick = async () => {
+  link.disabled = true
+  const result = await send({action:'connect', enabled:!online})
+  link.disabled = false
+  $('output').textContent = result.error || ''
+  await refresh()
+}
 async function refresh() {
-  const {online, ids, running} = await send({action:'status'})
+  const current = ++revision
+  const status = await send({action:'status'})
+  if (current !== revision) return
+  const valid = !status.error && typeof status.online === 'boolean' &&
+    Array.isArray(status.ids) && Array.isArray(status.running)
+  online = valid && status.online
+  link.textContent = online ? 'Pause' : 'Connect'
+  $('div').textContent = valid ? (online ? 'Connected' : 'Disconnected') : status.error || 'Status unavailable.'
+  if (!valid) {
+    $('main').replaceChildren()
+    $('span').textContent = ''
+    return
+  }
+  const {ids, running} = status
   const rows = []
   for (const id of ids) {
     const tab = await chrome.tabs.get(id).catch(()=>null)
+    if (current !== revision) return
     if (!tab) continue
     const row = document.createElement('article')
     const text = document.createElement('section')
@@ -33,6 +71,7 @@ async function refresh() {
         take.disabled = true
         const result = await send({action:'cancel',url:id})
         if (result.error) {
+          take.disabled = false
           $('output').textContent = result.error
           return
         }
@@ -47,12 +86,6 @@ async function refresh() {
   }
   $('main').replaceChildren(...rows)
   $('span').textContent = ids.length + (ids.length === 1 ? ' tab' : ' tabs')
-  $('div').textContent = online ? 'Connected' : 'Disconnected'
-  $('#link').textContent = online ? 'Pause' : 'Connect'
-  $('#link').onclick = async () => {
-    await send({action:'connect', enabled:!online})
-    setTimeout(refresh, 500)
-  }
 }
 $('form').onsubmit = async e => {
   e.preventDefault()

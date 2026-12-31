@@ -12,6 +12,11 @@ import shlex
 import socket
 import struct
 import sys
+import time
+
+REPLY_TIMEOUT = 20
+DRAIN_TIMEOUT = 5
+TIMEOUT_ERROR = "Command timed out. The result is unknown. Check the page before retrying."
 
 ROOT = Path(__file__).resolve().parent
 EXT = ROOT / "extension"
@@ -80,6 +85,39 @@ def staged_media(host, name):
     return str(path)
 
 
+def relay_reply(conn):
+    """Consume exactly one Native Messaging frame, including any late reply."""
+    deadline = time.monotonic() + REPLY_TIMEOUT
+    frame = bytearray()
+    total = None
+    timed_out = False
+    while total is None or len(frame) < total:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([sys.stdin], [], [], remaining)[0]:
+            if timed_out:
+                # There are no request IDs. Reset the channel if it cannot drain.
+                raise EOFError
+            timed_out = True
+            deadline = time.monotonic() + DRAIN_TIMEOUT
+            try:
+                conn.sendall(json.dumps({"error": TIMEOUT_ERROR}).encode())
+            except OSError:
+                pass  # A client may already have gone away. Still drain its reply.
+            conn.close()
+            continue
+        chunk = os.read(sys.stdin.fileno(), (total or 4) - len(frame))
+        if not chunk:
+            raise EOFError
+        frame.extend(chunk)
+        if len(frame) == 4:
+            size, = struct.unpack("=I", frame)
+            if not 0 < size <= 1048576:
+                raise EOFError
+            total = 4 + size
+    if not timed_out:
+        conn.sendall(frame[4:])
+
+
 def serve():
     import fcntl
     with (STATE / "lock").open("a") as lock, socket.socket(socket.AF_UNIX) as server:
@@ -90,8 +128,8 @@ def serve():
         send({"ready": True})
         try:
             while True:
-                readable, _, _ = select.select([server, sys.stdin.buffer], [], [])
-                if sys.stdin.buffer in readable:
+                readable, _, _ = select.select([server, sys.stdin], [], [])
+                if sys.stdin in readable:
                     break
                 conn, _ = server.accept()
                 with conn:
@@ -108,15 +146,9 @@ def serve():
                                 conn.sendall(b'{"error":"Invalid staged media file or hostname."}')
                                 continue
                         send(payload)
-                        if not select.select([sys.stdin.buffer], [], [], 8)[0]:
-                            break
-                        header = sys.stdin.buffer.read(4)
-                        if len(header) != 4:
-                            break
-                        size, = struct.unpack("=I", header)
-                        if size > 1048576:
-                            break
-                        conn.sendall(sys.stdin.buffer.read(size))
+                        relay_reply(conn)
+                    except EOFError:
+                        break
                     except (ValueError, OSError):
                         continue
         finally:
@@ -164,13 +196,19 @@ def main():
 
 def request(message):
     with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(12)
+        client.settimeout(REPLY_TIMEOUT + DRAIN_TIMEOUT + 5)
         try:
             client.connect(SOCK)
         except OSError:
-            sys.exit("Disconnected. Load the extension and click Connect in the popup.")
-        client.sendall(json.dumps(message).encode() + b"\n")
-        data = client.makefile("rb").read()
+            sys.exit("Disconnected. Load the extension and click Connect in the side panel.")
+        try:
+            client.sendall(json.dumps(message).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                data = stream.read()
+        except socket.timeout:
+            sys.exit(TIMEOUT_ERROR)
+        except OSError:
+            sys.exit("Connection lost. Check the group before retrying.")
         if not data:
             sys.exit("Connection lost. Check the group before retrying.")
         result = json.loads(data)

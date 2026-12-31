@@ -33,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.6.1"}
+{"online":true,"ids":[],"running":[],"version":"0.6.2"}
 ```
 
 ## Local demo
@@ -80,6 +80,8 @@ Pass a **tab ID** to task commands. Quote each selector. It must match exactly o
 - **Click** supports buttons, links with an href, button inputs, checkboxes and elements with the button role. Some sites require a real user gesture or ignore synthetic events.
 
 The side panel lists task titles and IDs. You can also right-click a link and choose **Open in TabTiller group**. Activating a running tab stops control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
+
+If an established connection drops, TabTiller stops the tasks and makes up to four reconnect attempts. **Pause** disables automatic recovery. If the panel still shows **Disconnected**, click **Connect**. After a command times out (20 seconds), check the page before retrying. The helper waits up to five more seconds to discard a late result, then resets the connection if needed. Reconnecting never repeats commands or restarts tasks.
 
 ## Background checks and takeover
 
@@ -159,6 +161,7 @@ Run the tests from the project root with Node.js and npm installed.
 ```sh
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
+python3 -m unittest -v test_bridge
 node test.cjs
 ```
 
