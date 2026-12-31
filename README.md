@@ -1,0 +1,140 @@
+# TabTiller
+
+English · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
+
+**Give a local agent a Chrome tab without giving up the tab you’re using.**
+
+TabTiller opens a purple group in your regular Chrome window. A script can fill a form, select an option and click a button in a background tab while you keep typing in the foreground. Click the task tab to take over. Chrome’s debugging bar also provides a Cancel button.
+
+Use it for a predictable workflow with known CSS selectors, such as testing a local form. The CLI cannot inspect a page, find selectors for you, or confirm a business outcome. A website can still open a window, start a download or display a dialog.
+
+[Install](#install) · [Local demo](#local-demo) · [Commands](#commands) · [Agent usage](#agent-usage) · [Permissions](#permissions) · [Troubleshooting](#troubleshooting)
+
+## Install
+
+Use **macOS**, Google Chrome with unpacked extensions enabled, Git and Python 3.9 or later. The Python bridge uses only the standard library. Node and Playwright are needed only for development tests.
+
+```sh
+git clone https://github.com/cong1223/tabtiller.git
+cd tabtiller
+python3 group.py install
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+1. Open `chrome://extensions/` and enable **Developer mode**.
+2. Choose **Load unpacked** and select the [extension](extension/) directory printed by the installer. Keep the checkout in place.
+3. Review the [permissions](#permissions). Click TabTiller in Chrome’s extensions menu to open the side panel. Choose **Connect** if it says **Disconnected**.
+4. Run `tabtiller status`. If your shell cannot find the command, use `~/.local/bin/tabtiller` or add the PATH line above to your shell profile.
+
+A fresh connection looks like this. The version follows the loaded extension.
+
+```json
+{"online":true,"ids":[],"running":[],"version":"0.5.0"}
+```
+
+## Local demo
+
+Run the included [preview form](examples/index.html) without using a real account. From the repository root, start a server bound to this computer only.
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
+```
+
+In a second terminal, run the following with a regular Chrome window open. Keep the new task tab in the background. The first command captures the new tab ID so you never need to guess it.
+
+```sh
+TAB=$(~/.local/bin/tabtiller open http://127.0.0.1:8765/ | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')
+~/.local/bin/tabtiller start "$TAB" &&
+~/.local/bin/tabtiller fill "$TAB" '#name' 'Ada' &&
+~/.local/bin/tabtiller fill "$TAB" '#topic' 'tabs' &&
+~/.local/bin/tabtiller click "$TAB" '#preview'
+```
+
+Look for **Ada / Tabs** in the background tab title or the side panel. The demo updates its title locally. No form data leaves the page. Once you see that result, run the following in the same terminal.
+
+```sh
+~/.local/bin/tabtiller finish "$TAB"
+```
+
+The last successful task changes the group to **✅ TabTiller**. If the preview failed, use `~/.local/bin/tabtiller cancel "$TAB"` instead. Stop the local server with Ctrl+C and close the demo tab when done.
+
+## Commands
+
+| Command | Behavior |
+| --- | --- |
+| `tabtiller status` | Report the connection, extension version, tracked tab IDs and running IDs. |
+| `tabtiller open URL` | Open an HTTP(S) page in the last focused regular window. Returns `tabId` and `groupId`. |
+| `tabtiller start ID` | Attach Chrome's debugger to a tracked background tab. The group counter increases. |
+| `tabtiller fill ID CSS VALUE` | Set a text field or select an option by its HTML value. Dispatches input and change events. |
+| `tabtiller click ID CSS` | Click one supported element. A successful response means the click was issued. |
+| `tabtiller finish ID` | Release the debugger and mark verified work complete. Leaves the tab open. |
+| `tabtiller cancel ID` | Stop the task without announcing success. Previous actions are not undone. |
+
+Pass a **tab ID** to task commands. Quote each selector. It must match exactly one enabled element with layout in the top document. Frames and shadow roots are outside this interface.
+
+- **Fill** supports text and search inputs, inputs without a type, textareas and native selects. Password and file fields are excluded.
+- **Click** supports buttons, links with an href, button inputs, checkboxes and elements with the button role. Some sites require a real user gesture or ignore synthetic events.
+
+The side panel lists task titles and IDs. You can also right-click a link and choose **Open in TabTiller group**. Activating a running tab stops control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
+
+## Agent usage
+
+Any local client allowed to execute shell commands can use this CLI. No provider-specific login is required. Agents on the same macOS account share a connection, group and browser profile. Switching agent accounts does not switch website identities. Only one Chrome profile can own the bridge at a time.
+
+An example instruction for a local agent:
+
+> Open the approved page with TabTiller and keep the returned tab ID for this task. Use only the supplied selectors and non-sensitive values. Stop if I take over or cancel. Ask before submitting anything externally. Verify the expected result independently before finishing. Cancel if you cannot verify it.
+
+## Permissions
+
+```text
+Local CLI → Unix socket → Python bridge ↔ Chrome Native Messaging ↔ extension → task tab
+```
+
+**Only connect on a trusted macOS account.** Other processes running as that user can issue commands, including actions on running tabs. There is no per-agent isolation. The bridge has no network listener. Websites still receive requests made by Chrome. Never put secrets in URLs or command arguments, which may appear in shell history or process listings.
+
+| Access | Purpose |
+| --- | --- |
+| debugger | Attaches to a task tab during a run. Chrome owns the warning and cancellation UI. |
+| tabs, tabGroups, storage | Track IDs, display task titles, group pages and remember preferences. |
+| scripting, webNavigation, all HTTP(S) sites | Check the target document and perform fixed actions. A dismissible four-second completion banner can appear on the active page in the same window. Disable it in the side panel. |
+| nativeMessaging, sidePanel, contextMenus | Connect the local bridge and provide browser controls. |
+| notifications, management | Optional. Desktop notifications are opt-in. The current code never requests management access. |
+| alarms, declarativeNetRequest | Declared but unused in this version. No scheduled tasks or request rules are installed. |
+
+Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, page text, cookies or network capture.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Disconnected | Check the extension is enabled and click Connect. If another Chrome profile is connected, pause it first. Re-run the installer from the checkout if the Python path changed. |
+| Wrong version | Reload the extension in Chrome, then check status. If the checkout moved, load the new extension directory. |
+| Start fails | Keep the task in the background. Wait for navigation to settle. Check that the ID is still tracked and no other debugger is attached. |
+| No match or ambiguous selector | Check the top-level DOM and use a unique selector. For a dropdown, pass its value rather than the visible label. |
+| Connection lost after a click | Inspect the actual result before retrying. Repeating a click can submit twice. |
+| No banner | Use a regular HTTP(S) page, check the side-panel setting and wait for the last task in that group to finish. Chrome internal pages restrict injection. |
+
+## Maintenance
+
+For an update, pause the bridge, pull the changes, run `python3 group.py install`, reload the extension and reconnect. Before moving the checkout, uninstall and repeat setup at the new path.
+
+To uninstall, pause TabTiller, remove the extension from Chrome and run `python3 group.py uninstall`. This removes the command link, launcher and native host registration. An empty directory or lock file may remain.
+
+- CLI link — `~/.local/bin/tabtiller`
+- Launcher, socket and lock — `~/Library/Application Support/ChromeGroup/`
+- Host registration — `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/local.chrome_group.bridge.json`
+
+## Development
+
+Run the tests from the project root with Node.js and npm installed.
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node test.cjs
+```
+
+Set `CHROME` to a Chrome for Testing executable if you already have one. The suite uses a temporary profile and checks group reuse, focus, cancellation, reconnection and the demo controls. When reporting a bug, include the OS, Chrome and extension versions, the failing command with sensitive values removed, and the expected behavior.
+
+Released under the [MIT License](LICENSE).

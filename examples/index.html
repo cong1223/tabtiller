@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TabTiller demo</title>
+<style>
+body{max-width:32rem;margin:10vh auto;padding:1rem;font:18px/1.5 system-ui;color:#231947;background:#faf9ff}
+label,output{display:block;margin:1rem 0}
+input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:.6rem;border-radius:.5rem;border:1px solid #ccc}
+button{background:#5737bc;color:white;cursor:pointer}output{font-weight:600}
+</style>
+<h1>TabTiller demo</h1>
+<p>Try a local preview. Nothing is submitted to a server.</p>
+<label>Name<input id="name" type="text"></label>
+<label>Topic<select id="topic"><option value="docs">Docs</option><option value="tabs">Tabs</option></select></label>
+<button id="preview" type="button">Preview</button>
+<output id="result">Waiting for preview</output>
+<script>
+document.querySelector('#preview').onclick = () => {
+  const name = document.querySelector('#name').value
+  const topic = document.querySelector('#topic').selectedOptions[0].text
+  const result = name + ' / ' + topic
+  document.querySelector('#result').textContent = result
+  document.title = result
+}
+</script>
+</html>

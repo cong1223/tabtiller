@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "TabTiller",
+  "version": "0.5.0",
+  "description": "Let local agents and scripts open, fill, and click in a dedicated background tab group.",
+  "optional_permissions": [
+    "management",
+    "notifications"
+  ],
+  "permissions": [
+    "debugger",
+    "scripting",
+    "tabs",
+    "tabGroups",
+    "webNavigation",
+    "storage",
+    "alarms",
+    "declarativeNetRequest",
+    "nativeMessaging",
+    "sidePanel",
+    "contextMenus"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "TabTiller",
+    "default_icon": "icon.png"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu3XYLi9POzNWcga3g4VY/oPz8c/wnJgKWVNqZtp/xSfZ6RtL0cQt4W01uqhx/SKMwtyZ/LTmLkH1PwJD2S3KPW6xKnMT1h6nftJgQKfV2WlxEdw0FwIWXToejEs93HVi/1rQh1bLUPAfz+vlqrq1K9k4JbrRK9hI6yFlgZhanfPQUfE536hzlScueOqOULg2p1f0HBtzjIk0sYeE9GLBev/3ldx597cfe8JbbCzPVpxUvGkYferi/PLe1tgVRszVVw8zbdbXosm9/PajbWO0UZDUnnuR+8oJZ0DZsiqv4ub4AYvw2OFoRaXWspI7owOI/IiAIVXNPMqC27t3vkLqDwIDAQAB",
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}

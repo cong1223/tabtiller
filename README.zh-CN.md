@@ -1,0 +1,140 @@
+# TabTiller
+
+[English](README.md) · 简体中文 · [MIT 许可证](LICENSE)
+
+**让 AI 助手在后台操作 Chrome，你可以继续在当前页打字。**
+
+比如，你正在写文档，想让脚本顺手验证一个表单。TabTiller 会在 Chrome 里新建一个紫色标签组。脚本在组内填写姓名、选择下拉选项、点击预览，你正在编辑的页面保持选中。想接手时，点进任务页即可。也可以点 Chrome 调试提示条上的 **Cancel** 取消。
+
+适合操作步骤明确、已知 CSS 选择器的任务。命令行不能读取网页正文、自动寻找控件或判断业务是否成功。网站仍可能弹窗、下载文件或显示确认对话框。
+
+[安装](#安装) · [本地演示](#本地演示) · [命令说明](#命令说明) · [接入 AI 助手](#接入-ai-助手) · [权限与隐私](#权限与隐私) · [常见问题](#常见问题)
+
+## 安装
+
+当前支持 **macOS**。需要允许加载本地扩展的 Google Chrome、Git 和 Python 3.9 或更高版本。日常使用只依赖 Python 标准库，开发测试才需要 Node.js 和 Playwright。
+
+```sh
+git clone https://github.com/cong1223/tabtiller.git
+cd tabtiller
+python3 group.py install
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+1. 在 Chrome 地址栏打开 `chrome://extensions/`，开启「开发者模式」。
+2. 点「加载已解压的扩展程序」，选择安装命令打印的 [extension](extension/) 目录。安装后请保留整个仓库。
+3. 核对[权限与隐私](#权限与隐私)。在扩展菜单中点 TabTiller 打开侧边栏。若显示 **Disconnected**，点 **Connect**。
+4. 运行 `tabtiller status`。如果终端找不到命令，直接用 `~/.local/bin/tabtiller`，或把上面的 PATH 配置加入 shell 启动文件。
+
+首次连接且尚未开页时，返回结果如下。版本号取决于 Chrome 实际加载的扩展。
+
+```json
+{"online":true,"ids":[],"running":[],"version":"0.5.0"}
+```
+
+## 本地演示
+
+仓库自带一个[预览表单](examples/index.html)，不用登录任何网站。先在仓库根目录运行以下命令。这个静态文件服务仅允许本机访问。
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
+```
+
+保留一个普通 Chrome 窗口，另开终端执行下列命令。第一行把新页面的编号保存到 `TAB`，后续操作只针对这个页面。运行期间先别点进任务页。
+
+```sh
+TAB=$(~/.local/bin/tabtiller open http://127.0.0.1:8765/ | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')
+~/.local/bin/tabtiller start "$TAB" &&
+~/.local/bin/tabtiller fill "$TAB" '#name' 'Ada' &&
+~/.local/bin/tabtiller fill "$TAB" '#topic' 'tabs' &&
+~/.local/bin/tabtiller click "$TAB" '#preview'
+```
+
+看一下后台标签标题或侧边栏。看到 **Ada / Tabs** 就说明姓名、下拉选项和点击都生效了。表单只在页面内预览，不向服务器提交数据。确认后，在同一终端运行下面的命令。
+
+```sh
+~/.local/bin/tabtiller finish "$TAB"
+```
+
+组内最后一个任务成功结束后，分组变成 **✅ TabTiller**。如果预览失败，改用 `~/.local/bin/tabtiller cancel "$TAB"`。演示结束后，在第一个终端按 Ctrl+C 停止服务，再关闭演示标签。
+
+## 命令说明
+
+| 命令 | 用途 |
+| --- | --- |
+| `tabtiller status` | 查看连接、扩展版本、任务页编号 ids 和运行中的编号 running。 |
+| `tabtiller open URL` | 在最近使用的普通窗口后台打开 HTTP(S) 页面，返回 tabId 和 groupId。 |
+| `tabtiller start ID` | 将调试器连接到指定后台任务页，分组显示运行数量。 |
+| `tabtiller fill ID CSS VALUE` | 填写文本或按 HTML 的 value 选择下拉项，触发 input 和 change 事件。 |
+| `tabtiller click ID CSS` | 对指定控件执行点击。返回成功只说明点击已发出。 |
+| `tabtiller finish ID` | 确认结果后标记成功，断开调试，保留页面。 |
+| `tabtiller cancel ID` | 中止任务，不显示成功提示。已经执行的操作不会撤销。 |
+
+ID 填 **tabId**。用引号包住 CSS 选择器，确保它在顶层文档中恰好匹配一个已启用、占据布局空间的元素。当前无法跨 iframe 或进入 Shadow DOM。
+
+- **fill** 支持文本框、搜索框、省略 type 的输入框、textarea 和原生 select。不能填写密码框或文件框。
+- **click** 支持按钮、带 href 的链接、button 类型的 input、复选框和具有 button 角色的元素。某些网站要求真实用户手势，可能忽略脚本触发的事件。
+
+侧边栏会列出任务标题和编号。也可以右键链接，选择 **Open in TabTiller group**。切到正在执行的任务页会停止控制，拖出分组后扩展不再跟踪。点 **Pause** 会停止运行中的任务并断开本机连接。仅关闭侧边栏，任务仍会继续。
+
+## 接入 AI 助手
+
+能执行本机命令的客户端可以直接调用 CLI，无需绑定某个模型或 AI 账号。同一 macOS 用户下的多个助手共享连接、标签组和 Chrome 个人资料。切换助手账号不会切换网站登录身份。同一时间只能连接一个 Chrome 个人资料。
+
+可以把下面这段话作为项目里的操作约定。
+
+> 用 TabTiller 打开我指定的页面，保存本次返回的 tabId。只用我给出的选择器和非敏感数据。如果我接手或取消，立即停止。对外提交前先征得许可。独立核实结果后再执行 finish，无法确认时执行 cancel。
+
+## 权限与隐私
+
+```text
+本地命令行 → Unix 套接字 → Python 连接程序 ↔ Chrome Native Messaging ↔ 扩展 → 任务页
+```
+
+**仅在可信的 macOS 账号下连接。** 同一用户下的其他进程也能发送命令，包括操作正在运行的任务页。不同助手之间没有权限隔离。连接程序不监听网络端口，Chrome 仍会正常访问目标网站。网址和命令参数可能出现在终端历史或进程列表中，请勿传入密码、令牌或其他凭证。
+
+| 权限 | 用途 |
+| --- | --- |
+| debugger | 任务运行时连接调试器。提示条和取消按钮由 Chrome 提供。 |
+| tabs、tabGroups、storage | 跟踪任务页、显示标题、维护分组和保存偏好。 |
+| scripting、webNavigation、所有 HTTP(S) 网站 | 核对目标文档并执行限定的页面动作。任务完成时可在同一窗口的前台网页显示四秒提示，可手动关闭或在侧边栏禁用。 |
+| nativeMessaging、sidePanel、contextMenus | 连接本机程序，提供侧边栏和右键菜单。 |
+| notifications、management | 可选权限。桌面通知按需开启，当前代码不会申请扩展管理权限。 |
+| alarms、declarativeNetRequest | 当前版本已声明但未使用，没有定时任务和网络请求修改规则。 |
+
+安装前可以查看[权限清单](extension/manifest.json)、[页面操作](extension/tasks.js)和[本机连接程序](group.py)。CLI 不提供执行任意 JavaScript、读取正文、获取 Cookie 或捕获网络流量的接口。
+
+## 常见问题
+
+| 现象 | 处理方法 |
+| --- | --- |
+| 显示 Disconnected | 检查扩展是否启用，点 Connect。如果另一个 Chrome 个人资料已连接，先在那边暂停。Python 路径变更后请重新执行安装命令。 |
+| 版本号依然是旧的 | 在扩展管理页重新加载，再运行 status。仓库搬家后要从新目录加载。 |
+| start 失败 | 保持任务页在后台，等待页面跳转结束。确认编号仍在 ids 中，且无其他调试器占用。 |
+| 选择器找不到或匹配多个元素 | 检查顶层文档，改用唯一选择器。下拉框应传选项的 value，显示文字可能不同。 |
+| 点击后连接中断 | 先核对页面结果。直接重试可能造成重复提交。 |
+| 看不到完成提示 | 确认前台是普通 HTTP(S) 网页，侧边栏已开启提示，且组内最后一个任务已经完成。Chrome 内部页面会限制注入。 |
+
+## 更新与卸载
+
+更新时先暂停连接，拉取代码，执行 `python3 group.py install`，重新加载扩展并连接。移动仓库前先卸载，再从新目录安装。
+
+卸载时先点 Pause，在 Chrome 中移除扩展，再运行 `python3 group.py uninstall`。命令链接、启动器和本机注册文件会被删除，可能保留空目录或锁文件。
+
+- 命令链接位于 `~/.local/bin/tabtiller`
+- 启动器、套接字和锁文件位于 `~/Library/Application Support/ChromeGroup/`
+- 本机注册文件位于 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/local.chrome_group.bridge.json`
+
+## 开发与测试
+
+安装 Node.js 和 npm 后，在项目根目录运行以下命令。
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node test.cjs
+```
+
+已有 Chrome for Testing 时，可用环境变量 `CHROME` 指定可执行文件。测试使用临时个人资料，覆盖分组复用、前台焦点、取消、重连及演示表单。提交问题时请提供操作系统、Chrome 和扩展版本、去除敏感内容的失败命令及预期行为。
+
+本项目采用 [MIT 许可证](LICENSE)。

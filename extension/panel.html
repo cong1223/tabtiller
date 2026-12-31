@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="UTF-8">
+<title>TabTiller</title>
+<style>
+body{margin:16px;background:#f7f9f6;color:#16372f;font:14px/1.6 system-ui}
+header,footer,article{display:flex;align-items:center;gap:10px}strong{font-size:17px}
+span{margin-left:auto;color:#217057}form{margin:22px 0 15px}
+button,input{font:inherit;border-radius:9px;padding:9px;box-sizing:border-box}
+input{width:100%;border:1px solid #afc3b9;margin:5px auto 10px}
+button{background:#165443;color:white;border:0;cursor:pointer;width:100%}
+footer{border-top:1px solid #d6e1dc;color:#52675f;padding-top:9px}
+footer button{width:auto;margin-left:auto;background:transparent;color:#135f4a}
+button:hover{filter:brightness(1.2)}output{display:block;margin-top:8px}
+article{justify-content:space-between;border-top:1px solid #cadad4;padding:12px 0}
+article button{width:auto;padding:5px 9px}
+article section{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+small{display:block;color:#52675f}header{flex-wrap:wrap}
+</style>
+<header><img src="icon.png" width="32" alt=""><strong>TabTiller</strong><span></span></header>
+<form><label>URL<input type="url" required placeholder="https://example.org/"></label>
+<button>Open in background</button><output aria-live="polite"></output></form>
+<main></main>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input id="overlay" style="width:auto;margin:0" type="checkbox">Show completion banner on active page</label>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px"><input id="alerts" style="width:auto;margin:0" type="checkbox">Also send a desktop notification</label>
+<footer><div></div><button id="link"></button></footer><script src="panel.js"></script></html>
