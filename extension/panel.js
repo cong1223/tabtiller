@@ -1,6 +1,47 @@
 const $ = selector => document.querySelector(selector)
 const link = $('#link')
-let revision = 0, online = false
+// Only remember a return tab when this panel itself selected the task tab.
+const previousTabs = new Map()
+let revision = 0, online = false, filter = 'all', trackedIds = []
+const filters = document.querySelectorAll('nav button')
+const main = $('main')
+
+function selectFilter(value) {
+  filter = value
+  for (const button of filters)
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter))
+  main.scrollTop = 0
+}
+for (const button of filters) button.onclick = ()=>{
+  selectFilter(button.dataset.filter)
+  refresh()
+}
+const settings = $('#settings')
+settings.onclick = ()=>{
+  const preferences = $('#preferences')
+  preferences.hidden = !preferences.hidden
+  settings.setAttribute('aria-expanded', String(!preferences.hidden))
+}
+
+function feedback(message = '', success = false) {
+  const output = $('output')
+  output.classList.toggle('success',success)
+  output.textContent = message
+}
+
+function actionButton(action, label) {
+  const button = document.createElement('button')
+  button.className = action
+  if (action === 'giveBack') button.classList.add('primary')
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  const use = document.createElementNS(svg.namespaceURI,'use')
+  use.setAttribute('href','#'+(action === 'endTask' ? 'cancel' : action)+'Icon')
+  svg.setAttribute('aria-hidden','true')
+  svg.append(use)
+  button.append(svg,label)
+  return button
+}
+
 async function send(msg) {
   let timer
   try {
@@ -21,76 +62,139 @@ link.onclick = async () => {
   link.disabled = true
   const result = await send({action:'connect', enabled:!online})
   link.disabled = false
-  $('output').textContent = result.error || ''
+  feedback(result.error)
   await refresh()
 }
+async function changeControl(action, tab, ids) {
+  const id = tab.id
+  const current = await chrome.tabs.get(id)
+  if (current.groupId !== tab.groupId || current.windowId !== tab.windowId)
+    throw Error('The task tab moved. Check the group.')
+  if (action === 'giveBack' && current.active) {
+    const previousId = previousTabs.get(id)
+    const previous = previousId && await chrome.tabs.get(previousId).catch(()=>null)
+    if (!previous || previous.windowId !== tab.windowId || ids.includes(previous.id)) {
+      previousTabs.delete(id)
+      throw Error('Switch to another tab in this window first.')
+    }
+    if ((await chrome.tabs.get(id)).active) await chrome.tabs.update(previous.id,{active:true})
+  }
+  const [front] = action === 'takeOver' ? await chrome.tabs.query({windowId:tab.windowId,active:true}) : []
+  const result = await send({action,url:id})
+  if (result.error) throw Error(result.error)
+  if (action === 'takeOver') {
+    // Don't undo a user's tab change while waiting for the debugger to detach.
+    if (!front || !(await chrome.tabs.get(front.id).catch(()=>null))?.active) return
+    const task = await chrome.tabs.get(id)
+    if (task.groupId !== tab.groupId || task.windowId !== tab.windowId || task.active) return
+    if (!ids.includes(front.id)) previousTabs.set(id,front.id)
+    await chrome.tabs.update(id,{active:true})
+  } else {
+    previousTabs.delete(id)
+  }
+}
+
 async function refresh() {
   const current = ++revision
   const status = await send({action:'status'})
   if (current !== revision) return
   const valid = !status.error && typeof status.online === 'boolean' &&
-    Array.isArray(status.ids) && Array.isArray(status.running)
+    Array.isArray(status.ids) && Array.isArray(status.running) &&
+    (status.takenOver === undefined || Array.isArray(status.takenOver))
   online = valid && status.online
   link.textContent = online ? 'Pause' : 'Connect'
-  $('div').textContent = valid ? (online ? 'Connected' : 'Disconnected') : status.error || 'Status unavailable.'
+  link.classList.toggle('pause',online)
+  $('#connection').classList.toggle('online',online)
+  $('#connection').textContent = valid ? (online ? 'Connected' : 'Disconnected') : status.error || 'Status unavailable.'
   if (!valid) {
-    $('main').replaceChildren()
-    $('span').textContent = ''
+    main.replaceChildren()
+    for (const button of filters) button.querySelector('span').textContent = '–'
     return
   }
-  const {ids, running} = status
+  const {ids, running, takenOver = []} = status
+  trackedIds = ids
+  for (const id of previousTabs.keys()) if (!takenOver.includes(id)) previousTabs.delete(id)
+  const counts = {all:ids.length,running:running.length,manual:takenOver.length,
+    idle:ids.length-running.length-takenOver.length}
+  for (const button of filters) button.querySelector('span').textContent = counts[button.dataset.filter]
   const rows = []
-  for (const id of ids) {
-    const tab = await chrome.tabs.get(id).catch(()=>null)
-    if (current !== revision) return
+  const tabs = await Promise.all(ids.map(id=>chrome.tabs.get(id).catch(()=>null)))
+  if (current !== revision) return
+  for (const tab of tabs) {
     if (!tab) continue
+    const id = tab.id
+    const state = takenOver.includes(id) ? 'manual' : running.includes(id) ? 'running' : 'idle'
+    if (filter !== 'all' && filter !== state) continue
     const row = document.createElement('article')
+    row.className = state
     const text = document.createElement('section')
-    text.textContent = tab.title || 'Task tab'
-    const sub = document.createElement('small')
-    const busy = running.includes(id)
-    sub.textContent = (busy ? 'Running' : 'Idle') + ' · ' + id
-    text.append(sub)
-    row.append(text)
-    for (const action of busy ? ['finish','cancel'] : ['start']) {
-      const b = document.createElement('button')
-      b.textContent = action[0].toUpperCase()+action.slice(1)
-      b.disabled = !busy && (tab.active || !online)
+    const title = document.createElement('h2')
+    title.textContent = title.title = tab.title || 'Task tab'
+    const meta = document.createElement('section')
+    meta.className = 'meta'
+    const badge = document.createElement('span')
+    badge.className = 'state'
+    badge.textContent = {manual:'You’re in control',running:'Running',idle:'Idle'}[state]
+    const number = document.createElement('code')
+    number.textContent = id
+    number.title = 'Tab ID'
+    meta.append(badge,number)
+    text.append(title,meta)
+    const manual = state === 'manual'
+    if (manual) {
+      const hint = document.createElement('small')
+      hint.textContent = !online ? 'Connect to give control back.' : !tab.active
+        ? 'Ready to resume in the background.'
+        : previousTabs.has(id) ? 'Giving control back returns you to your previous tab.'
+        : 'Switch to another tab in this window first.'
+      text.append(hint)
+    }
+    const controls = document.createElement('section')
+    controls.className = 'actions'
+    row.append(text,controls)
+    const actions = manual ? {giveBack:'Give control back',endTask:'End task'}
+      : state === 'running' ? {takeOver:'Take over',finish:'Finish',cancel:'Cancel'} : {start:'Start'}
+    for (const [action,label] of Object.entries(actions)) {
+      const b = actionButton(action,label)
+      if (action === 'start') b.disabled = tab.active || !online
+      if (action === 'giveBack') b.disabled = !online || (tab.active && !previousTabs.has(id))
       b.onclick = async ()=>{
         b.disabled = true
-        const result = await send({action,url:id})
-        $('output').textContent = result.error || ''
+        try {
+          if (manual || action === 'takeOver') {
+            await changeControl(action,tab,ids)
+            feedback()
+            if (filter !== 'all') selectFilter({takeOver:'manual',giveBack:'running',endTask:'idle'}[action])
+          } else {
+            const result = await send({action,url:id})
+            feedback(result.error)
+          }
+        } catch (e) {
+          feedback(e.message)
+        }
         await refresh()
       }
-      row.append(b)
-    }
-    if (busy) {
-      const take = document.createElement('button')
-      take.textContent = 'Take over'
-      take.onclick = async ()=>{
-        take.disabled = true
-        const result = await send({action:'cancel',url:id})
-        if (result.error) {
-          take.disabled = false
-          $('output').textContent = result.error
-          return
-        }
-        // Only a direct user gesture in the side panel may select a tab.
-        const current = await chrome.tabs.get(id).catch(()=>null)
-        if (current && current.groupId===tab.groupId && current.windowId===tab.windowId)
-          await chrome.tabs.update(id,{active:true})
-      }
-      row.append(take)
+      controls.append(b)
     }
     rows.push(row)
   }
-  $('main').replaceChildren(...rows)
-  $('span').textContent = ids.length + (ids.length === 1 ? ' tab' : ' tabs')
+  if (!rows.length) {
+    const empty = document.createElement('p')
+    empty.className = 'empty'
+    empty.textContent = {all:'Open a URL to add a background tab.',running:'No running tasks.',
+      idle:'No idle tabs.',manual:'No tabs under your control.'}[filter]
+    rows.push(empty)
+  }
+  main.replaceChildren(...rows)
 }
 $('form').onsubmit = async e => {
   e.preventDefault()
-  const response = await send({action:'open',url:$('input').value})
-  $('output').textContent = response.error || 'Opened in the purple TabTiller group.'
+  const response = await send({action:'open',url:$('form input').value})
+  if (!response.error) {
+    selectFilter('all')
+    $('form').reset()
+  }
+  feedback(response.error || 'Opened in the purple TabTiller group.', !response.error)
   await refresh()
 }
 refresh()
@@ -111,5 +215,5 @@ chrome.storage.onChanged.addListener(refresh)
 chrome.tabs.onRemoved.addListener(refresh)
 chrome.tabs.onActivated.addListener(refresh)
 chrome.tabs.onUpdated.addListener((id,change)=>{
-  if ('groupId' in change || change.status==='complete') refresh()
+  if ('groupId' in change || (trackedIds.includes(id) && ('title' in change || change.status==='complete'))) refresh()
 })

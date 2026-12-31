@@ -33,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"version":"0.6.2"}
+{"online":true,"ids":[],"running":[],"takenOver":[],"version":"0.7.0"}
 ```
 
 ## Local demo
@@ -66,7 +66,7 @@ The last successful task changes the group to **✅ TabTiller**. If the preview 
 
 | Command | Behavior |
 | --- | --- |
-| `tabtiller status` | Report the connection, extension version, tracked tab IDs and running IDs. |
+| `tabtiller status` | Report the connection, extension version, tracked tab IDs, running IDs and tabs under manual control (takenOver). |
 | `tabtiller open URL` | Open an HTTP(S) page in the last focused regular window. Returns `tabId` and `groupId`. |
 | `tabtiller start ID` | Attach Chrome's debugger to a tracked background tab. The group counter increases. |
 | `tabtiller fill ID CSS VALUE` | Set a text field or select an option by its HTML value. Dispatches input and change events. |
@@ -79,13 +79,17 @@ Pass a **tab ID** to task commands. Quote each selector. It must match exactly o
 - **Fill** supports text and search inputs, inputs without a type, textareas and native selects. Password and file fields are excluded.
 - **Click** supports buttons, links with an href, button inputs, checkboxes and elements with the button role. Some sites require a real user gesture or ignore synthetic events.
 
-The side panel lists task titles and IDs. You can also right-click a link and choose **Open in TabTiller group**. Activating a running tab stops control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
+Filter the side panel by **All**, **Running**, **Idle** or **Yours** (tabs you control). Use the tab ID below each title to tell similar tabs apart. The settings button at the top right controls the completion banner and desktop notifications. You can also right-click a link and choose **Open in TabTiller group**. Selecting a running tab puts you in control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
 
 If an established connection drops, TabTiller stops the tasks and makes up to four reconnect attempts. **Pause** disables automatic recovery. If the panel still shows **Disconnected**, click **Connect**. After a command times out (20 seconds), check the page before retrying. The helper waits up to five more seconds to discard a late result, then resets the connection if needed. Reconnecting never repeats commands or restarts tasks.
 
 ## Background checks and takeover
 
-Start only the new task tab. The extension badge shows the running count. Selecting that tab stops automation. **Take over** in the side panel cancels the task before selecting its tab. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
+Start only the new task tab. The extension badge counts running tabs. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
+
+1. Click **Take over** in the side panel or select the running tab. The debugger detaches. While the panel says **You’re in control**, even `start` cannot restart the task. Other tasks keep running.
+2. When you’re done editing, click **Give control back**. If the side panel brought you here, it can return you to the previous non-task tab in the same window. If that tab is unavailable or you opened the task yourself, select another tab in that window first. Switching tabs or reconnecting alone never resumes automation.
+3. Check `tabtiller status`. The same tab ID moves from `takenOver` to `running`. Inspect the current page before issuing the next command. TabTiller never replays a command or relaunches an exited script. Choose **End task** instead to leave the tab idle.
 
 Run frames, verify the origin and assign the chosen document field to DOC. Verify embedded origins separately. Obtain a new ID after navigation.
 

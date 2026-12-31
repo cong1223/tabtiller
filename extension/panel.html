@@ -1,24 +1,60 @@
-<!doctype html><html lang="en"><meta charset="UTF-8">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TabTiller</title>
-<style>
-body{margin:16px;background:#f7f9f6;color:#16372f;font:14px/1.6 system-ui}
-header,footer,article{display:flex;align-items:center;gap:10px}strong{font-size:17px}
-span{margin-left:auto;color:#217057}form{margin:22px 0 15px}
-button,input{font:inherit;border-radius:9px;padding:9px;box-sizing:border-box}
-input{width:100%;border:1px solid #afc3b9;margin:5px auto 10px}
-button{background:#165443;color:white;border:0;cursor:pointer;width:100%}
-footer{border-top:1px solid #d6e1dc;color:#52675f;padding-top:9px}
-footer button{width:auto;margin-left:auto;background:transparent;color:#135f4a}
-button:hover{filter:brightness(1.2)}output{display:block;margin-top:8px}
-article{flex-wrap:wrap;justify-content:space-between;border-top:1px solid #cadad4;padding:12px 0}
-article button{width:auto;padding:5px 9px}
-article section{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-small{display:block;color:#52675f}header{flex-wrap:wrap}
-</style>
-<header><img src="icon.png" width="32" alt=""><strong>TabTiller</strong><span></span></header>
-<form><label>URL<input type="url" required placeholder="https://example.org/"></label>
-<button>Open in background</button><output aria-live="polite"></output></form>
-<main></main>
-<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input id="overlay" style="width:auto;margin:0" type="checkbox">Show completion banner on active page</label>
-<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px"><input id="alerts" style="width:auto;margin:0" type="checkbox">Also send a desktop notification</label>
-<footer><div aria-live="polite">Checking connection…</div><button id="link">Connect</button></footer><script src="panel.js"></script></html>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="settingsIcon" viewBox="0 0 24 24">
+    <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/>
+  </symbol>
+  <symbol id="urlIcon" viewBox="0 0 24 24">
+    <path d="M10 13a5 5 0 0 0 7.5.6l3-3A5 5 0 0 0 13.4 3.5L11.7 5.2M14 11a5 5 0 0 0-7.5-.6l-3 3A5 5 0 0 0 10.6 20.5l1.7-1.7"/>
+  </symbol>
+  <symbol id="plusIcon" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="startIcon" viewBox="0 0 24 24"><path d="M6 4.6a1 1 0 0 1 1.5-.8l12 7.4a1 1 0 0 1 0 1.6l-12 7.4a1 1 0 0 1-1.5-.8z"/></symbol>
+  <symbol id="finishIcon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="cancelIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="takeOverIcon" viewBox="0 0 24 24">
+    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0v5M11 5.5v-2a1.5 1.5 0 0 1 3 0v7M14 5a1.5 1.5 0 0 1 3 0v6M17 8a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-1c-2.5 0-4.1-1.4-5.4-3.3l-4-6a1.65 1.65 0 0 1 2.6-2L8 14v-2"/>
+  </symbol>
+  <symbol id="giveBackIcon" viewBox="0 0 24 24"><path d="M4 5v6a4 4 0 0 0 4 4h12m-5-5 5 5-5 5"/></symbol>
+</svg>
+
+<header>
+  <img src="icon.png" width="28" height="28" alt="">
+  <strong>TabTiller</strong>
+  <button id="settings" aria-label="Settings" title="Settings" aria-controls="preferences" aria-expanded="false">
+    <svg aria-hidden="true"><use href="#settingsIcon"/></svg>
+  </button>
+</header>
+<section id="preferences" aria-label="Completion settings" hidden>
+  <label>Completion banner on active page<input id="overlay" type="checkbox" role="switch"></label>
+  <label>Desktop notification<input id="alerts" type="checkbox" role="switch"></label>
+</section>
+<form>
+  <label><svg aria-hidden="true"><use href="#urlIcon"/></svg>
+    <input type="url" aria-label="URL" required placeholder="Paste a URL" autocomplete="off" spellcheck="false">
+  </label>
+  <button type="submit" class="primary" aria-label="Open in background" title="Open in background">
+    <svg aria-hidden="true"><use href="#plusIcon"/></svg>Open
+  </button>
+</form>
+<output aria-live="polite"></output>
+<nav aria-label="Filter tabs">
+  <button data-filter="all" aria-pressed="true">All <span>0</span></button>
+  <button data-filter="running" aria-pressed="false">Running <span>0</span></button>
+  <button data-filter="idle" aria-pressed="false">Idle <span>0</span></button>
+  <button data-filter="manual" aria-pressed="false">Yours <span>0</span></button>
+</nav>
+<main aria-label="Task tabs"></main>
+<footer>
+  <div id="connection" aria-live="polite">Checking connection…</div>
+  <button id="link">Connect</button>
+</footer>
+<script src="panel.js"></script>
+</body>
+</html>

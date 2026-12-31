@@ -18,8 +18,8 @@ TabTiller uses and transfers data only for the requested browser features, consi
 
 ## Retention and control
 
-Chrome session storage holds task, window and group identifiers and running status until cleared or the browser session ends. Local extension storage retains pause, banner and notification settings until changed or removed. The helper does not maintain a task log. Shell history, browser history, third-party clients and destination sites may retain their own records.
+Chrome session storage holds task, window and group identifiers and running or manual control status until cleared or the browser session ends. When you take over from the side panel, the panel can remember the previous tab ID in memory to switch back when you give control back. Local extension storage retains pause, banner and notification settings until changed or removed. The helper does not maintain a task log. Shell history, browser history, third-party clients and destination sites may retain their own records.
 
-Cancel or select the task tab to stop further automation. Pause disconnects the bridge. Neither reverses completed actions. Remove the extension and run `python3 group.py uninstall` from the checkout to remove the helper registration and launcher. Delete staged files in `~/TabTillerUploads/` manually and clear any history you want to remove.
+Cancel a task to stop it, or select its tab to take over until you give control back or end the task. Pause disconnects the bridge. Neither reverses completed actions. Remove the extension and run `python3 group.py uninstall` from the checkout to remove the helper registration and launcher. Delete staged files in `~/TabTillerUploads/` manually and clear any history you want to remove.
 
 For questions use [GitHub Issues](https://github.com/cong1223/tabtiller/issues). Issues are public. Omit personal data, screenshots of private pages and credentials.

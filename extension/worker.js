@@ -80,12 +80,24 @@ async function owned() {
 
 async function handle({action, url, selector, value, document, host}, channel) {
   const tabs = await owned()
-  const {running = []} = await chrome.storage.session.get('running')
-  const pending = new Set(running.filter(id => tabs.some(t => t.id === id)))
+  const {running = [], takenOver = []} = await chrome.storage.session.get(['running','takenOver'])
+  const tracked = id => tabs.some(t => t.id === id)
+  const pending = new Set(running.filter(tracked))
+  const manual = new Set(takenOver.filter(tracked))
   if (channel && channel !== port) throw Error('Connection lost.')
-  if (['start','finish','cancel',...pageActions].includes(action)) {
+  if (['start','finish','cancel','takeOver','giveBack','endTask',...pageActions].includes(action)) {
     let task = tabs.find(t => t.id === Number(url))
     if (!task) throw Error('This tab is outside the current TabTiller group.')
+    if (manual.has(task.id)) {
+      if (action === 'endTask') {
+        manual.delete(task.id)
+        await chrome.storage.session.set({takenOver:[...manual]})
+        return {tabId:task.id}
+      }
+      if (action !== 'giveBack') throw Error('Task taken over. Wait for Give control back in the side panel.')
+    } else if (action === 'giveBack' || action === 'endTask') {
+      throw Error('This task is not under manual control.')
+    }
     if (pageActions.includes(action)) {
       if (!pending.has(task.id)) throw Error('Start a task first.')
       // A hung renderer must not hold stopAll or the next connection's queue.
@@ -100,7 +112,7 @@ async function handle({action, url, selector, value, document, host}, channel) {
         activeAction = undefined
       }
     }
-    if (action === 'start') {
+    if (action === 'start' || action === 'giveBack') {
       if ((await chrome.storage.local.get('paused')).paused) throw Error('Connection paused.')
       const groupId = task.groupId
       for (let n=0;n<30 && (!task.url || task.status==='loading');n++) {
@@ -111,16 +123,31 @@ async function handle({action, url, selector, value, document, host}, channel) {
       if (task.status==='loading' || !task.url) throw Error('Page still loading. Try Start again.')
       if (!online || (channel && port !== channel)) throw Error('Connection lost.')
       await attachTask(task)
+      if (channel !== port) {
+        await release(task.id)
+        throw Error('Connection lost.')
+      }
+      manual.delete(task.id)
       pending.add(task.id)
+    } else {
+      if (!pending.delete(task.id)) throw Error('This tab has no running task.')
+      await release(task.id)
+      if (action === 'takeOver') manual.add(task.id)
     }
-    else if (!pending.delete(task.id)) throw Error('This tab has no running task.')
-    if (action !== 'start') await release(task.id)
     const count = tabs.filter(t => t.groupId === task.groupId && pending.has(t.id)).length
-    try {
-    await chrome.tabGroups.update(task.groupId, count
+    const state = {running:[...pending],takenOver:[...manual]}
+    const updateTitle = ()=>chrome.tabGroups.update(task.groupId, count
       ? {title:'▶ TabTiller · ' + count, color:'purple'}
       : {title:action==='finish'?'✅ TabTiller':'TabTiller', color:'purple'})
-    await chrome.storage.session.set({running:[...pending]})
+    try {
+      if (action === 'takeOver') {
+        // Dragging a tab can temporarily prevent Chrome from updating a group.
+        await chrome.storage.session.set(state)
+        await updateTitle().catch(e=>console.debug(e.message))
+      } else {
+        await updateTitle()
+        await chrome.storage.session.set(state)
+      }
     } catch (e) {
       await release(task.id)
       throw e
@@ -139,7 +166,7 @@ async function handle({action, url, selector, value, document, host}, channel) {
     }
     return {tabId:task.id, groupId:task.groupId, remaining:count, notified, overlay}
   }
-  if (action !== 'open') return {online, ids: tabs.map(t => t.id), running:[...pending], version:chrome.runtime.getManifest().version}
+  if (action !== 'open') return {online, ids: tabs.map(t => t.id), running:[...pending], takenOver:[...manual], version:chrome.runtime.getManifest().version}
   const target = new URL(url)
   if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password)
     throw Error('Enter an HTTP or HTTPS URL without credentials.')
@@ -167,7 +194,12 @@ function run(msg, channel) {
   // Connection controls and status must stay usable during a slow page operation.
   if (msg.action === 'connect') return setConnection(msg.enabled).catch(e => ({error:e.message}))
   if (msg.action === 'status') return handle(msg).catch(e => ({error:e.message}))
-  if (msg.action === 'cancel' && activeAction?.tabId === Number(msg.url))
+  // Panel requests cannot survive a disconnect and resume on a new bridge.
+  if (msg.action === 'giveBack' || msg.action === 'start') {
+    if (!online) return Promise.resolve({error:'Connect before starting a task.'})
+    channel = port
+  }
+  if (['cancel','takeOver'].includes(msg.action) && activeAction?.tabId === Number(msg.url))
     activeAction.controller.abort()
   queue = queue.then(() => handle(msg, channel)).catch(e => ({error:e.message}))
   return queue
@@ -186,14 +218,20 @@ async function start(attempt = -1) {
 chrome.runtime.onStartup.addListener(()=>start())
 chrome.runtime.onInstalled.addListener(()=>start())
 
-async function reconcile() {
-  const {running = [], groups = {}} = await chrome.storage.session.get(['running','groups'])
-  if (!running.length) return
-  const tabs = await owned()
+async function reconcile(changedId, groupId) {
+  const {ids = [], running = [], takenOver = [], groups = {}} =
+    await chrome.storage.session.get(['ids','running','takenOver','groups'])
+  if (!ids.length && !running.length && !takenOver.length) return
+  // Respect the departure event even if the tab was dragged back before the queue drained.
+  const tabs = (await owned()).filter(t=>t.id !== changedId || t.groupId === groupId)
+  const tracked = tabs.map(t=>t.id)
+  const manual = takenOver.filter(id=>tracked.includes(id))
   const remaining = tabs.filter(t => running.includes(t.id))
   for (const id of attached) if (!remaining.some(t=>t.id===id)) await release(id)
+  if (tracked.length === ids.length && manual.length === takenOver.length && remaining.length === running.length) return
+  // Drop ownership together with the manual hold. Rejoining cannot grant access.
+  await chrome.storage.session.set({ids:tracked,takenOver:manual,running:remaining.map(t=>t.id)})
   if (remaining.length === running.length) return
-  await chrome.storage.session.set({running:remaining.map(t => t.id)})
   for (const id of Object.values(groups)) {
     const group = await chrome.tabGroups.get(id).catch(()=>null)
     if (!group?.title.startsWith('▶ TabTiller · ')) continue
@@ -203,12 +241,12 @@ async function reconcile() {
       : {title:'TabTiller', color:'purple'})
   }
 }
-function onMembershipChange() {
-  queue = queue.then(reconcile).catch(e=>console.debug(e.message))
+function onMembershipChange(id, groupId) {
+  queue = queue.then(()=>reconcile(id,groupId)).catch(e=>console.debug(e.message))
 }
-chrome.tabs.onRemoved.addListener(onMembershipChange)
+chrome.tabs.onRemoved.addListener(id=>onMembershipChange(id))
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if ('groupId' in change) onMembershipChange()
+  if ('groupId' in change) onMembershipChange(id, change.groupId)
 })
 
 async function stopAll() {
@@ -225,7 +263,7 @@ chrome.tabs.onActivated.addListener(({tabId})=>{
   if (!attached.has(tabId)) return
   // Invalidate in-flight checks immediately, before the queue drains.
   release(tabId)
-  run({action:'cancel',url:tabId})
+  run({action:'takeOver',url:tabId})
 })
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true})
 chrome.runtime.onInstalled.addListener(()=>{

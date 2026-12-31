@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light;
+  --ink: #182c29;
+  --muted: #60716e;
+  --line: #e3eae7;
+  --brand: #10584a;
+  --soft: #e7f6ef;
+  --paper: #fff;
+  --wash: #f5f8f7;
+  --edge: 16px;
+  font: 13px/1.45 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column }
+header, form, nav, footer, label, button, .actions, .meta, article { display: flex; align-items: center }
+header, form, nav, footer, #preferences, output { flex: none; padding-inline: var(--edge) }
+button, input { color: inherit; font: inherit; min-width: 0 }
+button {
+  border: 1px solid transparent; border-radius: 8px; padding: 0 10px; height: 31px;
+  justify-content: center; gap: 5px; cursor: pointer; background: transparent;
+  font-size: 12px; font-weight: 550; white-space: nowrap;
+}
+button:hover:enabled, #settings[aria-expanded=true] { background: var(--wash); color: var(--brand) }
+button:active:enabled { filter: brightness(.94) }
+button:disabled { opacity: .52; cursor: default }
+button:focus-visible, input:focus-visible { outline: 2px solid #249779; outline-offset: 2px }
+button.primary { background: var(--brand); color: white }
+button.primary:hover:enabled { background: #0b4439; color: white }
+svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+.icons { position: absolute; width: 0; height: 0 }
+header { gap: 9px; padding-block: 14px 12px }
+strong { font-size: 17px; font-weight: 680; letter-spacing: -.5px }
+#settings { margin-left: auto; color: var(--muted); padding: 6px; width: 32px }
+#settings svg { width: 20px; height: 20px }
+#preferences { margin-bottom: 12px; padding-block: 6px; background: var(--wash); border-block: 1px solid var(--line) }
+#preferences label { gap: 8px; justify-content: space-between; padding-block: 6px; cursor: pointer; font-size: 12px }
+input[role=switch] { appearance: none; flex: none; border-radius: 20px; margin: 0; padding: 3px; width: 31px; background: #a1afab; cursor: pointer }
+input[role=switch]::before { content: ""; display: block; width: 13px; height: 13px; background: white; border-radius: 50% }
+input[role=switch]:checked { background: var(--brand) }
+input[role=switch]:checked::before { margin-left: auto }
+form { gap: 8px }
+form label { position: relative; flex: 1; min-width: 0 }
+form svg { width: 16px; height: 16px }
+form label svg { position: absolute; left: 11px; color: var(--muted) }
+form input { background: var(--wash); height: 36px; border: 1px solid #dce5e0; border-radius: 9px; width: 100%; padding: 0 10px 0 34px }
+form input::placeholder { color: #6c7b78 }
+form button { height: 36px; padding: 0 13px; font-size: 13px; border-radius: 9px }
+output { display: block; font-size: 12px; padding-top: 8px; overflow-wrap: anywhere; color: #a43b2c }
+output:empty { display: none }
+output.success { color: var(--brand) }
+nav { justify-content: space-between; margin-top: 8px; box-shadow: inset 0 -1px var(--line) }
+nav button { gap: 5px; height: 40px; padding: 0 1px; border: 0; color: var(--muted); position: relative; font-size: 12px }
+nav button:hover:enabled { background: transparent }
+nav span { background: #f0f3f2; min-width: 18px; padding: 1px 5px; border-radius: 6px; font: 550 11px/16px system-ui; font-variant-numeric: tabular-nums }
+nav [aria-pressed=true] { color: var(--brand); font-weight: 650 }
+nav [aria-pressed=true] span { background: #daf3e7 }
+nav [aria-pressed=true]::after { position: absolute; content: ""; bottom: 0; left: 0; right: 0; height: 2px; background: var(--brand); border-radius: 2px }
+main { flex: 1; overflow-y: auto; min-height: 80px; scrollbar-width: thin; scrollbar-color: #c6d2cd transparent }
+article { gap: 9px; padding: 12px var(--edge); flex-wrap: wrap }
+article + article { border-top: 1px solid var(--line) }
+article > section:first-child { min-width: 0; flex: 1 1 100% }
+.idle > section:first-child { flex: 1 }
+h2 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; letter-spacing: -.15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.meta { gap: 9px; margin-top: 3px; font-size: 11.5px; line-height: 17px; color: var(--muted) }
+.state, #connection { display: flex; gap: 6px; align-items: center; font-weight: 550 }
+.state::before, #connection::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #99a8a3 }
+.running .state, #connection.online { color: #147054 }
+.running .state::before, #connection.online::before { background: #149369 }
+.idle .state, .running .state { min-width: 61px }
+code { font: 11.5px/1.1 ui-monospace, monospace; border-left: 1px solid #d5dfdb; padding-left: 9px; user-select: all }
+.manual { background: #fffaf0 }
+.manual .state { color: #93560c }
+.manual .state::before { background: #d38719 }
+small { display: block; color: var(--muted); font-size: 12px; margin-top: 6px }
+.actions { gap: 7px; flex-wrap: wrap }
+article:not(.idle) .actions { width: 100% }
+.actions button { flex: 1; padding-inline: 5px }
+.actions .takeOver, .actions .start { background: var(--soft); color: var(--brand); flex-grow: 1.15 }
+.actions .start { padding-inline: 13px }
+.actions .takeOver:hover:enabled, .actions .start:hover:enabled { background: #d2efe2 }
+.actions .finish, #link { border-color: #d8e2de; background: var(--paper) }
+.actions .cancel, .actions .endTask { color: var(--muted); flex-grow: .83 }
+.actions .cancel:hover, .actions .endTask:hover { color: #ac3525; background: #fff1ed }
+.actions .giveBack { flex-grow: 1.6 }
+.empty { color: var(--muted); font-size: 13px; text-align: center; margin: 46px 18px }
+footer { border-top: 1px solid var(--line); gap: 8px; justify-content: space-between; padding-block: 10px; background: var(--wash); font-size: 12px }
+#connection { color: var(--muted); overflow-wrap: anywhere }
+#link { flex: none; color: var(--brand); padding-inline: 13px }
+#link.pause::before { content: ""; width: 3px; height: 10px; border-inline: 2px solid currentColor; margin-right: 2px }
+@media (max-width: 315px) {
+  :root { --edge: 11px }
+  .actions { gap: 5px }
+  .actions button { padding-inline: 3px }
+  nav button { gap: 3px }
+  .cancel svg { display: none }
+}
+@media (max-width: 265px) {
+  nav span, .actions svg { display: none }
+  .idle .state, .running .state { min-width: 0 }
+  .actions button { flex-basis: auto }
+  .meta { flex-wrap: wrap; gap: 4px }
+}
