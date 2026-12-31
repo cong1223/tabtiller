@@ -26,6 +26,18 @@ const cli = (...args) => from(other,'.agent-b',...args)
   const page = ctx.pages()[0]
   await page.goto('chrome-extension://'+id+'/panel.html')
   const active = ()=>sw.evaluate(async()=> (await chrome.tabs.query({active:true}))[0].id)
+  // Let Playwright fulfill intercepted requests before the synchronous CLI blocks Node.
+  const waitLoaded = async ids=>{
+    const deadline=Date.now()+10000
+    while(Date.now()<deadline){
+      if(await sw.evaluate(async ids=>{
+        const tabs=await Promise.all(ids.map(id=>chrome.tabs.get(id)))
+        return tabs.every(tab=>tab.status==='complete' && tab.url.startsWith('https://example.org/') && !tab.pendingUrl)
+      },ids)) return
+      await new Promise(resolve=>setTimeout(resolve,50))
+    }
+    throw Error('Timed out waiting for intercepted test tabs.')
+  }
   const initial=await active()
   await ctx.route('https://example.org/**',route=>route.fulfill({contentType:'text/html',body:`<input id="field"><select><option>A</option><option>B</option></select><button onclick="document.title=document.querySelector('input').value+document.querySelector('select').value">Apply</button>`}))
   for(const suffix of ['one','two']){
@@ -61,6 +73,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
     await page.waitForFunction(()=>document.querySelector('div').textContent==='Connected',null,{timeout:4000})
     console.log('PASS native messaging, pause, reconnect')
     const old = JSON.parse(cli('status')).ids
+    await waitLoaded(old)
     const mark = (action,id)=>JSON.parse(cli(action,String(id)))
     const title = ()=>sw.evaluate(async()=> (await chrome.tabGroups.query({}))[0].title)
     assert.equal(mark('start',old[0]).remaining,1)
@@ -86,7 +99,8 @@ const cli = (...args) => from(other,'.agent-b',...args)
     console.log('PASS manual ungroup and fresh group')
     await page.goto('https://example.org/front')
     await page.focus('input')
-    await new Promise(resolve=>setTimeout(resolve,500));const key = String(next.tabId)
+    await waitLoaded([next.tabId])
+    const key = String(next.tabId)
     const bg = ctx.pages().find(p=>p.url().endsWith('/four'))
     await bg.setContent(fs.readFileSync(path.join(__dirname,'examples/index.html'),'utf8'))
     mark('start',key)
