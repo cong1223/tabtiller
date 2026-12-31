@@ -1,10 +1,39 @@
 const $ = selector => document.querySelector(selector)
 const link = $('#link')
-// Only remember a return tab when this panel itself selected the task tab.
-const previousTabs = new Map()
 let revision = 0, online = false, filter = 'all', trackedIds = []
 const filters = document.querySelectorAll('nav button')
 const main = $('main')
+const input = $('form input')
+const openButton = $('form button')
+const output = $('#urlFeedback')
+const hideTooltip = bindTooltips($('#tooltip'))
+let locale, languageRevision = 0
+const t = key=>locale?.text(key) || chrome.i18n.getMessage(key)
+const localError = message=>locale?.error(message) ?? message
+
+const picker = createPicker($('#language'),language=>{
+  chrome.storage.local.set({language}).catch(error=>feedback(error.message))
+})
+
+async function updateLanguage() {
+  const current = ++languageRevision
+  const next = await loadLanguage()
+  if (current !== languageRevision) return
+  locale = next
+  document.documentElement.lang = locale.code
+  picker.render({auto:t('automatic'),...languages},locale.choice)
+  for (const el of document.querySelectorAll('[data-text]')) el.textContent = t(el.dataset.text)
+  for (const [attr,target] of [['title','data-hint'],['label','aria-label'],['placeholder','placeholder']]) {
+    for (const el of document.querySelectorAll('[data-'+attr+']'))
+      el.setAttribute(target,t(el.dataset[attr]))
+  }
+  if (!revision) {
+    $('#connection').textContent = t('checking')
+    link.textContent = t('connect')
+  }
+  feedback(output.dataset.message,output.dataset.kind)
+  await refresh()
+}
 
 function selectFilter(value) {
   filter = value
@@ -17,16 +46,25 @@ for (const button of filters) button.onclick = ()=>{
   refresh()
 }
 const settings = $('#settings')
+const preferences = $('#preferences')
 settings.onclick = ()=>{
-  const preferences = $('#preferences')
+  picker.close()
   preferences.hidden = !preferences.hidden
   settings.setAttribute('aria-expanded', String(!preferences.hidden))
 }
+preferences.onkeydown = event=>{
+  if (event.key !== 'Escape') return
+  settings.click()
+  settings.focus()
+}
 
-function feedback(message = '', success = false) {
-  const output = $('output')
-  output.classList.toggle('success',success)
-  output.textContent = message
+function feedback(message = '', kind = '') {
+  if (kind === 'invalidUrl') input.setAttribute('aria-invalid','true')
+  else input.removeAttribute('aria-invalid')
+  output.classList.toggle('success',kind === 'opened')
+  output.dataset.message = message
+  output.dataset.kind = kind
+  output.textContent = kind ? t(kind) : localError(message)
 }
 
 function actionButton(action, label) {
@@ -65,20 +103,11 @@ link.onclick = async () => {
   feedback(result.error)
   await refresh()
 }
-async function changeControl(action, tab, ids) {
+async function changeControl(action, tab) {
   const id = tab.id
   const current = await chrome.tabs.get(id)
   if (current.groupId !== tab.groupId || current.windowId !== tab.windowId)
     throw Error('The task tab moved. Check the group.')
-  if (action === 'giveBack' && current.active) {
-    const previousId = previousTabs.get(id)
-    const previous = previousId && await chrome.tabs.get(previousId).catch(()=>null)
-    if (!previous || previous.windowId !== tab.windowId || ids.includes(previous.id)) {
-      previousTabs.delete(id)
-      throw Error('Switch to another tab in this window first.')
-    }
-    if ((await chrome.tabs.get(id)).active) await chrome.tabs.update(previous.id,{active:true})
-  }
   const [front] = action === 'takeOver' ? await chrome.tabs.query({windowId:tab.windowId,active:true}) : []
   const result = await send({action,url:id})
   if (result.error) throw Error(result.error)
@@ -87,10 +116,9 @@ async function changeControl(action, tab, ids) {
     if (!front || !(await chrome.tabs.get(front.id).catch(()=>null))?.active) return
     const task = await chrome.tabs.get(id)
     if (task.groupId !== tab.groupId || task.windowId !== tab.windowId || task.active) return
-    if (!ids.includes(front.id)) previousTabs.set(id,front.id)
     await chrome.tabs.update(id,{active:true})
-  } else {
-    previousTabs.delete(id)
+    // The task was still in the background when the worker detached.
+    send({action:'takeoverHint',url:id})
   }
 }
 
@@ -102,18 +130,18 @@ async function refresh() {
     Array.isArray(status.ids) && Array.isArray(status.running) &&
     (status.takenOver === undefined || Array.isArray(status.takenOver))
   online = valid && status.online
-  link.textContent = online ? 'Pause' : 'Connect'
+  link.textContent = t(online ? 'pause' : 'connect')
   link.classList.toggle('pause',online)
   $('#connection').classList.toggle('online',online)
-  $('#connection').textContent = valid ? (online ? 'Connected' : 'Disconnected') : status.error || 'Status unavailable.'
+  $('#connection').textContent = valid ? t(online ? 'online' : 'offline') : localError(status.error) || t('unavailable')
   if (!valid) {
+    hideTooltip()
     main.replaceChildren()
     for (const button of filters) button.querySelector('span').textContent = '–'
     return
   }
   const {ids, running, takenOver = []} = status
   trackedIds = ids
-  for (const id of previousTabs.keys()) if (!takenOver.includes(id)) previousTabs.delete(id)
   const counts = {all:ids.length,running:running.length,manual:takenOver.length,
     idle:ids.length-running.length-takenOver.length}
   for (const button of filters) button.querySelector('span').textContent = counts[button.dataset.filter]
@@ -125,44 +153,41 @@ async function refresh() {
     const id = tab.id
     const state = takenOver.includes(id) ? 'manual' : running.includes(id) ? 'running' : 'idle'
     if (filter !== 'all' && filter !== state) continue
+    const manual = state === 'manual'
     const row = document.createElement('article')
     row.className = state
     const text = document.createElement('section')
     const title = document.createElement('h2')
-    title.textContent = title.title = tab.title || 'Task tab'
+    title.textContent = title.dataset.hint = tab.title || t('task')
     const meta = document.createElement('section')
     meta.className = 'meta'
     const badge = document.createElement('span')
     badge.className = 'state'
-    badge.textContent = {manual:'You’re in control',running:'Running',idle:'Idle'}[state]
+    badge.textContent = t(manual ? 'control' : state)
     const number = document.createElement('code')
     number.textContent = id
-    number.title = 'Tab ID'
+    number.dataset.hint = t('tabId')
     meta.append(badge,number)
     text.append(title,meta)
-    const manual = state === 'manual'
     if (manual) {
       const hint = document.createElement('small')
-      hint.textContent = !online ? 'Connect to give control back.' : !tab.active
-        ? 'Ready to resume in the background.'
-        : previousTabs.has(id) ? 'Giving control back returns you to your previous tab.'
-        : 'Switch to another tab in this window first.'
+      hint.textContent = t(!online ? 'connectFirst' : tab.active ? 'returnTab' : 'ready')
       text.append(hint)
     }
     const controls = document.createElement('section')
     controls.className = 'actions'
     row.append(text,controls)
-    const actions = manual ? {giveBack:'Give control back',endTask:'End task'}
-      : state === 'running' ? {takeOver:'Take over',finish:'Finish',cancel:'Cancel'} : {start:'Start'}
-    for (const [action,label] of Object.entries(actions)) {
-      const b = actionButton(action,label)
+    const actions = manual ? ['giveBack','endTask']
+      : state === 'running' ? ['takeOver','finish','cancel'] : ['start']
+    for (const action of actions) {
+      const b = actionButton(action,t(action))
       if (action === 'start') b.disabled = tab.active || !online
-      if (action === 'giveBack') b.disabled = !online || (tab.active && !previousTabs.has(id))
+      if (action === 'giveBack') b.disabled = !online
       b.onclick = async ()=>{
         b.disabled = true
         try {
           if (manual || action === 'takeOver') {
-            await changeControl(action,tab,ids)
+            await changeControl(action,tab)
             feedback()
             if (filter !== 'all') selectFilter({takeOver:'manual',giveBack:'running',endTask:'idle'}[action])
           } else {
@@ -181,37 +206,48 @@ async function refresh() {
   if (!rows.length) {
     const empty = document.createElement('p')
     empty.className = 'empty'
-    empty.textContent = {all:'Open a URL to add a background tab.',running:'No running tasks.',
-      idle:'No idle tabs.',manual:'No tabs under your control.'}[filter]
+    empty.textContent = t({all:'emptyAll',running:'emptyRunning',idle:'emptyIdle',manual:'emptyManual'}[filter])
     rows.push(empty)
   }
+  hideTooltip()
   main.replaceChildren(...rows)
 }
+input.oninput = ()=>feedback()
 $('form').onsubmit = async e => {
   e.preventDefault()
-  const response = await send({action:'open',url:$('form input').value})
+  if (openButton.disabled) return
+  const url = input.value.trim()
+  let target
+  try { target = new URL(url) } catch { /* Show the same localized error for malformed URLs. */ }
+  if (!target || !['http:','https:'].includes(target.protocol) || target.username || target.password) {
+    feedback('','invalidUrl')
+    input.focus()
+    return
+  }
+  openButton.disabled = true
+  const response = await send({action:'open',url})
+  openButton.disabled = false
   if (!response.error) {
     selectFilter('all')
-    $('form').reset()
+    if (input.value.trim() === url) $('form').reset()
   }
-  feedback(response.error || 'Opened in the purple TabTiller group.', !response.error)
+  feedback(response.error,response.error ? '' : 'opened')
   await refresh()
 }
-refresh()
+updateLanguage()
 
-const alerts = $('#alerts')
-chrome.storage.local.get('alerts').then(async settings => {
-  alerts.checked = Boolean(settings.alerts && await chrome.permissions.contains({permissions:['notifications']}))
+bindSwitch($('#overlay'),true)
+bindSwitch($('#alerts'),false,{permissions:['notifications']})
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area === 'local' && changes.language) updateLanguage()
+  else if (area === 'session') {
+    // A direct takeover can otherwise leave the return button hidden by a filter.
+    const held = changes.takenOver
+    if (filter !== 'all' && held?.newValue?.some(id=>!held.oldValue?.includes(id)))
+      selectFilter('manual')
+    refresh()
+  }
 })
-alerts.onchange = async () => {
-  if (alerts.checked) alerts.checked = await chrome.permissions.request({permissions:['notifications']})
-  await chrome.storage.local.set({alerts:alerts.checked})
-}
-
-const overlay = $('#overlay')
-chrome.storage.local.get('overlay').then(settings=>{overlay.checked = settings.overlay !== false})
-overlay.onchange = ()=>chrome.storage.local.set({overlay:overlay.checked})
-chrome.storage.onChanged.addListener(refresh)
 chrome.tabs.onRemoved.addListener(refresh)
 chrome.tabs.onActivated.addListener(refresh)
 chrome.tabs.onUpdated.addListener((id,change)=>{

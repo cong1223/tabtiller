@@ -8,6 +8,16 @@
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="globeIcon" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+  </symbol>
+  <symbol id="chevronIcon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="bannerIcon" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 14h6"/>
+  </symbol>
+  <symbol id="bellIcon" viewBox="0 0 24 24">
+    <path d="M6 9a6 6 0 1 1 12 0c0 4 2 5 2 7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1c0-2 2-3 2-7Zm4 11a2.5 2.5 0 0 0 4 0"/>
+  </symbol>
   <symbol id="settingsIcon" viewBox="0 0 24 24">
     <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/>
   </symbol>
@@ -27,34 +37,52 @@
 <header>
   <img src="icon.png" width="28" height="28" alt="">
   <strong>TabTiller</strong>
-  <button id="settings" aria-label="Settings" title="Settings" aria-controls="preferences" aria-expanded="false">
+  <button id="settings" data-label="settings" data-title="settings" aria-controls="preferences" aria-expanded="false">
     <svg aria-hidden="true"><use href="#settingsIcon"/></svg>
   </button>
 </header>
-<section id="preferences" aria-label="Completion settings" hidden>
-  <label>Completion banner on active page<input id="overlay" type="checkbox" role="switch"></label>
-  <label>Desktop notification<input id="alerts" type="checkbox" role="switch"></label>
+<section id="preferences" data-label="settings" hidden>
+  <div class="picker">
+    <button id="language" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+            aria-controls="languageOptions" aria-labelledby="languageLabel" aria-describedby="languageValue">
+      <svg aria-hidden="true"><use href="#globeIcon"/></svg>
+      <span id="languageLabel" data-text="language"></span>
+      <span id="languageValue"></span>
+      <svg class="chevron" aria-hidden="true"><use href="#chevronIcon"/></svg>
+    </button>
+    <ul id="languageOptions" role="listbox" aria-labelledby="languageLabel" hidden></ul>
+  </div>
+  <button id="overlay" type="button" role="switch" aria-checked="false" disabled>
+    <svg aria-hidden="true"><use href="#bannerIcon"/></svg><span data-text="overlay"></span>
+  </button>
+  <button id="alerts" type="button" role="switch" aria-checked="false" disabled>
+    <svg aria-hidden="true"><use href="#bellIcon"/></svg><span data-text="alerts"></span>
+  </button>
 </section>
-<form>
+<form novalidate>
   <label><svg aria-hidden="true"><use href="#urlIcon"/></svg>
-    <input type="url" aria-label="URL" required placeholder="Paste a URL" autocomplete="off" spellcheck="false">
+    <input type="text" inputmode="url" data-label="url" aria-required="true" aria-describedby="urlFeedback"
+           data-placeholder="paste" autocomplete="off" autocapitalize="none" spellcheck="false">
   </label>
-  <button type="submit" class="primary" aria-label="Open in background" title="Open in background">
-    <svg aria-hidden="true"><use href="#plusIcon"/></svg>Open
+  <button type="submit" class="primary" data-label="openBackground" data-title="openBackground">
+    <svg aria-hidden="true"><use href="#plusIcon"/></svg><span data-text="open"></span>
   </button>
 </form>
-<output aria-live="polite"></output>
-<nav aria-label="Filter tabs">
-  <button data-filter="all" aria-pressed="true">All <span>0</span></button>
-  <button data-filter="running" aria-pressed="false">Running <span>0</span></button>
-  <button data-filter="idle" aria-pressed="false">Idle <span>0</span></button>
-  <button data-filter="manual" aria-pressed="false">Yours <span>0</span></button>
+<output id="urlFeedback" aria-live="polite"></output>
+<nav data-label="filters">
+  <button data-filter="all" aria-pressed="true"><b data-text="all"></b> <span>0</span></button>
+  <button data-filter="running" aria-pressed="false"><b data-text="running"></b> <span>0</span></button>
+  <button data-filter="idle" aria-pressed="false"><b data-text="idle"></b> <span>0</span></button>
+  <button data-filter="manual" aria-pressed="false"><b data-text="manual"></b> <span>0</span></button>
 </nav>
-<main aria-label="Task tabs"></main>
+<main data-label="tasks"></main>
 <footer>
   <div id="connection" aria-live="polite">Checking connection…</div>
   <button id="link">Connect</button>
 </footer>
+<aside id="tooltip" role="tooltip" hidden></aside>
+<script src="i18n.js"></script>
+<script src="controls.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

@@ -138,26 +138,73 @@ async function operate(tab,action,selector,value,documentId,host,signal) {
   return reply?.result || {error:'Page changed. Check before retrying.'}
 }
 
-async function toast(windowId) {
+async function toast(windowId,text,manualId) {
   const [front] = await chrome.tabs.query({active:true,windowId})
   if (!front || !/^https?:/.test(front.url) || front.incognito) return false
+  if (manualId !== undefined && front.id !== manualId) return false
+  const handback = manualId === undefined ? null : {
+    label:text('giveBack'), hint:text('returnTab'), failed:text('returnFailed')
+  }
   try {
     await withTimeout(chrome.scripting.executeScript({
       target:{tabId:front.id},
-      func:()=>{
+      args:[text(handback ? 'control' : 'finished'),text('dismiss'),handback],
+      func:(message,dismiss,handback)=>{
         if (document.hidden) return
-        globalThis.previousTabTillerToast?.remove()
+        globalThis.closeTabTillerToast?.()
         const host = document.createElement('div')
-        globalThis.previousTabTillerToast = host
-        host.style.cssText='all:initial;position:fixed;inset:18px auto auto 50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none'
+        host.setAttribute('role','status')
+        host.style.cssText='all:initial;position:fixed;inset:14px auto auto 50%;width:max-content;max-width:calc(100vw - 24px);transform:translateX(-50%);z-index:2147483647;pointer-events:none'
         const root = host.attachShadow({mode:'closed'})
         root.innerHTML = `<style>
-        div{display:flex;align-items:center;gap:12px;padding:10px 13px 10px 16px;border-radius:32px;background:#101113;color:white;box-shadow:0 6px 22px #0003;font:600 14px system-ui;white-space:nowrap}
-        b{color:#7bf1bd;font-size:18px}button{pointer-events:auto;cursor:pointer;font:20px system-ui;background:none;border:none;color:#bbb;padding:0 4px}
-        </style><div role="status"><b>✓</b>TabTiller finished<button aria-label="Dismiss">×</button></div>`
-        root.querySelector('button').onclick=()=>host.remove()
+        div{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 9px;border-radius:24px;background:#142522;color:#fff;box-shadow:0 2px 5px #081d1926,0 8px 24px #081d1933;font:600 13px/1.35 system-ui;overflow-wrap:anywhere}
+        div:has(.return){pointer-events:auto}
+        b{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#86f3c5;background:#245045;font:700 14px monospace}
+        button{flex:none;pointer-events:auto;cursor:pointer;font:20px/1 system-ui;border:0;background:none;color:#c2cfc9;border-radius:20px;padding:0;width:26px;height:26px}
+        button:hover{background:#fff2;color:white}
+        button:focus-visible{outline:2px solid white;outline-offset:2px}
+        .return{flex:0 1 auto;min-width:0;height:auto;min-height:30px;width:auto;background:#89edc3;color:#0e352a;padding:5px 13px;font:600 13px/1.3 system-ui}
+        .return:hover{color:#0e352a;background:#adf8d8}
+        .return:disabled{opacity:.7;cursor:wait}
+        @media(max-width:400px){div{gap:7px}b{display:none}.return{padding-inline:10px}}
+        @media print{div{display:none}}
+        </style><div><b aria-hidden="true">✓</b><span></span><button>×</button></div>`
+        const label = root.querySelector('span')
+        const dismissButton = root.querySelector('button')
+        label.textContent=message
+        const onMessage = msg=>{if (msg.action==='dismissTakeover') close()}
+        const close = ()=>{
+          host.remove()
+          if (handback && chrome.runtime?.id) chrome.runtime.onMessage.removeListener(onMessage)
+          if (globalThis.closeTabTillerToast === close) delete globalThis.closeTabTillerToast
+        }
+        globalThis.closeTabTillerToast = close
+        dismissButton.setAttribute('aria-label',dismiss)
+        dismissButton.onclick=close
+        if (handback) {
+          root.querySelector('b').textContent='>_'
+          const button = document.createElement('button')
+          button.className='return'
+          button.textContent=handback.label
+          button.title=handback.hint
+          button.onclick=async event=>{
+            if (!event.isTrusted || !navigator.userActivation.isActive || document.hidden || button.disabled ||
+                !host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return
+            event.stopPropagation()
+            button.disabled=true
+            try {
+              const result = await chrome.runtime.sendMessage({action:'returnHere'})
+              if (result?.ok) return close()
+            } catch { /* Keep the user in control if the extension is unavailable. */ }
+            label.textContent=handback.failed
+            button.disabled=false
+          }
+          dismissButton.before(button)
+          chrome.runtime.onMessage.addListener(onMessage)
+        } else {
+          setTimeout(close,4000)
+        }
         document.documentElement.append(host)
-        setTimeout(()=>host.remove(),4000)
       }
     }), 2000)
     return true

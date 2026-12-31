@@ -33,8 +33,14 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"takenOver":[],"version":"0.7.0"}
+{"online":true,"ids":[],"running":[],"takenOver":[],"version":"0.8.2"}
 ```
+
+## Language
+
+TabTiller follows Chrome’s interface language by default, with English as the fallback. Open **Settings → Language** in the side panel to select English, Simplified or Traditional Chinese, Japanese, Korean, German, French, Spanish or Brazilian Portuguese. Select **Use Chrome language** to switch back.
+
+Your choice is saved in this Chrome profile and applies to the side panel, context menu, toolbar tooltip, handback labels and banners. Chrome controls the extension description and browser dialogs. CLI commands and output stay unchanged.
 
 ## Local demo
 
@@ -79,16 +85,16 @@ Pass a **tab ID** to task commands. Quote each selector. It must match exactly o
 - **Fill** supports text and search inputs, inputs without a type, textareas and native selects. Password and file fields are excluded.
 - **Click** supports buttons, links with an href, button inputs, checkboxes and elements with the button role. Some sites require a real user gesture or ignore synthetic events.
 
-Filter the side panel by **All**, **Running**, **Idle** or **Yours** (tabs you control). Use the tab ID below each title to tell similar tabs apart. The settings button at the top right controls the completion banner and desktop notifications. You can also right-click a link and choose **Open in TabTiller group**. Selecting a running tab puts you in control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
+Filter the side panel by **All**, **Running**, **Idle** or **Yours** (tabs you control). Use the tab ID below each title to tell similar tabs apart. The settings button at the top right controls the takeover and completion banners. Desktop notifications have a separate switch. You can also right-click a link and choose **Open in TabTiller group**. Selecting a running tab puts you in control. Moving it out of the group drops tracking. **Pause** stops running tasks and disconnects the bridge. Closing the panel alone leaves tasks running.
 
 If an established connection drops, TabTiller stops the tasks and makes up to four reconnect attempts. **Pause** disables automatic recovery. If the panel still shows **Disconnected**, click **Connect**. After a command times out (20 seconds), check the page before retrying. The helper waits up to five more seconds to discard a late result, then resets the connection if needed. Reconnecting never repeats commands or restarts tasks.
 
 ## Background checks and takeover
 
-Start only the new task tab. The extension badge counts running tabs. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
+Start only the new task tab. The extension badge counts running tabs and changes to an orange **!** while any tab is under manual control. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
 
-1. Click **Take over** in the side panel or select the running tab. The debugger detaches. While the panel says **You’re in control**, even `start` cannot restart the task. Other tasks keep running.
-2. When you’re done editing, click **Give control back**. If the side panel brought you here, it can return you to the previous non-task tab in the same window. If that tab is unavailable or you opened the task yourself, select another tab in that window first. Switching tabs or reconnecting alone never resumes automation.
+1. Click **Take over** in the side panel or select the running tab. The debugger detaches. A small bar at the top of the task page lets you give control back. Even with the panel closed, the orange group label **⏸ Awaiting return 1 · TabTiller** shows the number of tabs you control. Other tasks keep running, with a count next to **▶**. The group cannot show completion while a tab awaits return.
+2. Click **Give control back** on that bar or under **Yours** in the side panel. If the task is still selected, TabTiller switches to your previous non-task tab in the same window or another available non-task tab. If none is available, it opens a new tab. If you already switched away, your selection stays put. Dismissing the bar, switching tabs, reconnecting or running `start` cannot resume a task you control.
 3. Check `tabtiller status`. The same tab ID moves from `takenOver` to `running`. Inspect the current page before issuing the next command. TabTiller never replays a command or relaunches an exited script. Choose **End task** instead to leave the tab idle.
 
 Run frames, verify the origin and assign the chosen document field to DOC. Verify embedded origins separately. Obtain a new ID after navigation.
@@ -130,8 +136,8 @@ Local CLI → Unix socket → Python bridge ↔ Chrome Native Messaging ↔ exte
 | Access | Purpose |
 | --- | --- |
 | debugger | Attaches to a task tab during a run. Chrome owns the warning and cancellation UI. |
-| tabs, tabGroups, storage | Track IDs, display task titles, group pages and remember preferences. |
-| scripting, webNavigation, all HTTP(S) sites | Check the target document and perform fixed actions. A dismissible four-second completion banner can appear on the active page in the same window. Disable it in the side panel. |
+| tabs, tabGroups, storage | Track task IDs and the previous non-task tab ID, display task titles, group pages and remember preferences. |
+| scripting, webNavigation, all HTTP(S) sites | Check the target document and perform fixed actions. The handback bar appears only on the tab you take over. The completion banner appears on the active page in the same window for four seconds. Dismiss either banner or disable both in the side panel. |
 | nativeMessaging, sidePanel, contextMenus | Connect the local bridge and provide browser controls. |
 | notifications | Optional desktop notifications enabled by the user. |
 
@@ -146,7 +152,7 @@ Review [the manifest](extension/manifest.json), [task actions](extension/tasks.j
 | Start fails | Keep the task in the background. Wait for navigation to settle. Check that the ID is still tracked and no other debugger is attached. |
 | No match or ambiguous selector | Check the top-level DOM and use a unique selector. For a dropdown, pass its value rather than the visible label. |
 | Connection lost after a click | Inspect the actual result before retrying. Repeating a click can submit twice. |
-| No banner | Use a regular HTTP(S) page, check the side-panel setting and wait for the last task in that group to finish. Chrome internal pages restrict injection. |
+| No banner | Use a regular HTTP(S) page and check the side-panel setting. Chrome internal pages restrict injection. If the bar disappears after navigation, use **Yours** in the side panel. |
 
 ## Maintenance
 

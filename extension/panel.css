@@ -14,19 +14,19 @@
 }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
-body { margin: 0; height: 100dvh; display: flex; flex-direction: column }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: inherit }
 header, form, nav, footer, label, button, .actions, .meta, article { display: flex; align-items: center }
 header, form, nav, footer, #preferences, output { flex: none; padding-inline: var(--edge) }
-button, input { color: inherit; font: inherit; min-width: 0 }
+button, input { appearance: none; color: inherit; font: inherit; min-width: 0 }
 button {
   border: 1px solid transparent; border-radius: 8px; padding: 0 10px; height: 31px;
   justify-content: center; gap: 5px; cursor: pointer; background: transparent;
   font-size: 12px; font-weight: 550; white-space: nowrap;
 }
-button:hover:enabled, #settings[aria-expanded=true] { background: var(--wash); color: var(--brand) }
+button:hover:enabled { background: var(--wash); color: var(--brand) }
 button:active:enabled { filter: brightness(.94) }
 button:disabled { opacity: .52; cursor: default }
-button:focus-visible, input:focus-visible { outline: 2px solid #249779; outline-offset: 2px }
+button:focus-visible { outline: 2px solid #249779; outline-offset: 2px }
 button.primary { background: var(--brand); color: white }
 button.primary:hover:enabled { background: #0b4439; color: white }
 svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
@@ -35,24 +35,95 @@ header { gap: 9px; padding-block: 14px 12px }
 strong { font-size: 17px; font-weight: 680; letter-spacing: -.5px }
 #settings { margin-left: auto; color: var(--muted); padding: 6px; width: 32px }
 #settings svg { width: 20px; height: 20px }
-#preferences { margin-bottom: 12px; padding-block: 6px; background: var(--wash); border-block: 1px solid var(--line) }
-#preferences label { gap: 8px; justify-content: space-between; padding-block: 6px; cursor: pointer; font-size: 12px }
-input[role=switch] { appearance: none; flex: none; border-radius: 20px; margin: 0; padding: 3px; width: 31px; background: #a1afab; cursor: pointer }
-input[role=switch]::before { content: ""; display: block; width: 13px; height: 13px; background: white; border-radius: 50% }
-input[role=switch]:checked { background: var(--brand) }
-input[role=switch]:checked::before { margin-left: auto }
+#settings[aria-expanded=true] { background: var(--soft); color: var(--brand) }
+#preferences {
+  margin: 0 var(--edge) 14px; padding: 4px; background: var(--wash);
+  border: 1px solid var(--line); border-radius: 13px;
+}
+#preferences button {
+  width: 100%; min-height: 38px; height: auto; padding: 7px 9px; gap: 9px;
+  justify-content: flex-start; text-align: left; white-space: normal; font-weight: 500;
+}
+#preferences button:hover:enabled { background: var(--paper) }
+#preferences svg { width: 16px; height: 16px; color: var(--muted) }
+.picker { position: relative; margin-bottom: 3px }
+#language { background: var(--paper); border-color: #d8e2de; box-shadow: 0 1px 2px #142f2510 }
+#languageLabel { flex: none }
+#languageValue { margin-left: auto; text-align: right; color: var(--brand); font-weight: 600 }
+#language .chevron { width: 14px; color: var(--brand); transition: transform .16s }
+#language:hover:enabled { border-color: #a7c4b9 }
+#language[aria-expanded=true] { border-color: #378673; box-shadow: 0 0 0 3px #14826418; outline: none }
+#language[aria-expanded=true] .chevron { transform: rotate(180deg) }
+#languageOptions {
+  position: absolute; z-index: 2; inset-inline: -5px; top: calc(100% + 6px);
+  margin: 0; padding: 5px; list-style: none; cursor: pointer; user-select: none;
+  background: var(--paper); border: 1px solid #d7e4df; border-radius: 12px;
+  box-shadow: 0 10px 30px #123e3021, 0 2px 6px #123e3010;
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #bdcec8 transparent;
+}
+#languageOptions li {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 33px; padding: 6px 11px; border-radius: 7px; font-weight: 450; gap: 8px;
+}
+#languageOptions li:first-child { position: relative; margin-bottom: 9px }
+#languageOptions li:first-child::before {
+  content: ""; position: absolute; inset: auto 9px -5px; height: 1px; background: var(--line);
+}
+#languageOptions li:hover, #languageOptions .highlight { background: var(--wash); color: var(--brand) }
+#languageOptions li[aria-selected=true] { background: var(--soft); color: var(--brand); font-weight: 600 }
+#languageOptions li[aria-selected=true]::after {
+  content: ""; flex: none; width: 5px; height: 10px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translate(-4px,-1px) rotate(45deg);
+}
+#language:focus-visible + ul .highlight[aria-selected=false] { outline: 2px solid #249779; outline-offset: -2px }
+[role=switch] { position: relative }
+[role=switch] span { overflow-wrap: anywhere }
+[role=switch]::before {
+  content: ""; order: 1; flex: none; margin-left: auto; width: 32px; height: 19px;
+  border-radius: 20px; background: #95a7a1; transition: background-color .15s;
+}
+[role=switch]::after {
+  content: ""; position: absolute; right: 24px; width: 13px; height: 13px;
+  border-radius: 50%; background: white; box-shadow: 0 1px 3px #17322945; transition: transform .15s;
+}
+[role=switch][aria-checked=true]::before { background: var(--brand) }
+[role=switch][aria-checked=true]::after { transform: translateX(13px) }
+@media (prefers-reduced-motion: reduce) {
+  #language .chevron, [role=switch]::before, [role=switch]::after { transition: none }
+}
+@media (forced-colors: active) {
+  [role=switch]::before { forced-color-adjust: none; background: GrayText }
+  [role=switch][aria-checked=true]::before { background: Highlight }
+  [role=switch]::after { forced-color-adjust: none; background: Canvas }
+  #language[aria-expanded=true], #languageOptions .highlight { outline: 2px solid Highlight; outline-offset: -2px }
+  form label:focus-within { outline: 2px solid Highlight }
+}
 form { gap: 8px }
-form label { position: relative; flex: 1; min-width: 0 }
+form label {
+  flex: 1; min-width: 0; gap: 8px; padding-inline: 10px; height: 36px;
+  border: 1px solid #dce5e0; border-radius: 9px; background: var(--wash); cursor: text;
+}
 form svg { width: 16px; height: 16px }
-form label svg { position: absolute; left: 11px; color: var(--muted) }
-form input { background: var(--wash); height: 36px; border: 1px solid #dce5e0; border-radius: 9px; width: 100%; padding: 0 10px 0 34px }
+form label svg { color: var(--muted) }
+form label:focus-within { background: white; border-color: #378673; box-shadow: 0 0 0 3px #14826418 }
+form label:focus-within svg { color: var(--brand) }
+form label:has([aria-invalid=true]) { border-color: #c06450; box-shadow: 0 0 0 3px #c064501a }
+form input { background: transparent; height: 100%; border: none; outline: none; width: 100%; padding: 0; caret-color: var(--brand) }
 form input::placeholder { color: #6c7b78 }
 form button { height: 36px; padding: 0 13px; font-size: 13px; border-radius: 9px }
 output { display: block; font-size: 12px; padding-top: 8px; overflow-wrap: anywhere; color: #a43b2c }
 output:empty { display: none }
 output.success { color: var(--brand) }
-nav { justify-content: space-between; margin-top: 8px; box-shadow: inset 0 -1px var(--line) }
-nav button { gap: 5px; height: 40px; padding: 0 1px; border: 0; color: var(--muted); position: relative; font-size: 12px }
+#tooltip {
+  position: fixed; z-index: 3; pointer-events: none; width: max-content; max-width: calc(100% - 16px);
+  max-height: min(40dvh, 12em); overflow: hidden;
+  padding: 5px 9px; border-radius: 7px; color: white; background: var(--ink);
+  overflow-wrap: anywhere; font-size: 12px; box-shadow: 0 2px 7px #16292320;
+}
+nav { flex-wrap: wrap; column-gap: 4px; justify-content: space-between; margin-top: 8px; box-shadow: inset 0 -1px var(--line) }
+nav b { font-weight: inherit }
+nav button { min-width: max-content; gap: 5px; height: 40px; padding: 0 1px; border: 0; color: var(--muted); position: relative; font-size: 12px }
 nav button:hover:enabled { background: transparent }
 nav span { background: #f0f3f2; min-width: 18px; padding: 1px 5px; border-radius: 6px; font: 550 11px/16px system-ui; font-variant-numeric: tabular-nums }
 nav [aria-pressed=true] { color: var(--brand); font-weight: 650 }
@@ -64,7 +135,7 @@ article + article { border-top: 1px solid var(--line) }
 article > section:first-child { min-width: 0; flex: 1 1 100% }
 .idle > section:first-child { flex: 1 }
 h2 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; letter-spacing: -.15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.meta { gap: 9px; margin-top: 3px; font-size: 11.5px; line-height: 17px; color: var(--muted) }
+.meta { flex-wrap: wrap; gap: 3px 9px; margin-top: 3px; font-size: 11.5px; line-height: 17px; color: var(--muted) }
 .state, #connection { display: flex; gap: 6px; align-items: center; font-weight: 550 }
 .state::before, #connection::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #99a8a3 }
 .running .state, #connection.online { color: #147054 }
@@ -75,9 +146,10 @@ code { font: 11.5px/1.1 ui-monospace, monospace; border-left: 1px solid #d5dfdb;
 .manual .state { color: #93560c }
 .manual .state::before { background: #d38719 }
 small { display: block; color: var(--muted); font-size: 12px; margin-top: 6px }
+.manual small { text-wrap: balance }
 .actions { gap: 7px; flex-wrap: wrap }
 article:not(.idle) .actions { width: 100% }
-.actions button { flex: 1; padding-inline: 5px }
+.actions button { flex: 1; min-width: max-content; padding-inline: 5px }
 .actions .takeOver, .actions .start { background: var(--soft); color: var(--brand); flex-grow: 1.15 }
 .actions .start { padding-inline: 13px }
 .actions .takeOver:hover:enabled, .actions .start:hover:enabled { background: #d2efe2 }
@@ -90,11 +162,16 @@ footer { border-top: 1px solid var(--line); gap: 8px; justify-content: space-bet
 #connection { color: var(--muted); overflow-wrap: anywhere }
 #link { flex: none; color: var(--brand); padding-inline: 13px }
 #link.pause::before { content: ""; width: 3px; height: 10px; border-inline: 2px solid currentColor; margin-right: 2px }
+@media (max-width: 335px) {
+  :is(:lang(de),:lang(fr),:lang(es),:lang(pt)) .actions svg { display: none }
+}
 @media (max-width: 315px) {
   :root { --edge: 11px }
   .actions { gap: 5px }
   .actions button { padding-inline: 3px }
-  nav button { gap: 3px }
+  nav { column-gap: 3px }
+  nav button { gap: 3px; padding: 0 }
+  nav span { min-width: 15px; padding-inline: 3px }
   .cancel svg { display: none }
 }
 @media (max-width: 265px) {

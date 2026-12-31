@@ -1,4 +1,4 @@
-importScripts('tasks.js')
+importScripts('i18n.js','tasks.js')
 const pageActions = ['click','fill','frames','controls','check','upload']
 const name = 'local.chrome_group.bridge'
 let port, online = false, queue = Promise.resolve()
@@ -78,7 +78,61 @@ async function owned() {
   return tabs.filter(t => t && t.groupId !== -1 && groups[t.windowId] === t.groupId)
 }
 
-async function handle({action, url, selector, value, document, host}, channel) {
+function activity(groupId,tabs,{running,takenOver}) {
+  const group = tabs.filter(t=>t.groupId === groupId)
+  return {count:group.filter(t=>running.includes(t.id)).length,
+    held:group.filter(t=>takenOver.includes(t.id)).length}
+}
+
+async function updateGroup(groupId,{count,held},done=false) {
+  if (held) {
+    const {text} = await loadLanguage()
+    const title = '⏸ ' + text('pendingReturn') + ' ' + held + ' · TabTiller' + (count ? ' ▶ '+count : '')
+    return chrome.tabGroups.update(groupId,{title,color:'orange'})
+  }
+  const title = count ? '▶ TabTiller · '+count : done ? '✅ TabTiller' : 'TabTiller'
+  return chrome.tabGroups.update(groupId,{title,color:'purple'})
+}
+
+// Chrome also timestamps never-selected background tabs. Remember which
+// ordinary tab was actually selected while this window had a live task.
+const returnTabs = new Map()
+async function rememberFront({windowId,groupId}) {
+  const [front] = await chrome.tabs.query({windowId,active:true})
+  const previous = returnTabs.get(windowId)
+  const id = front?.groupId !== groupId ? front?.id : previous?.id
+  returnTabs.set(windowId,{groupId,id})
+}
+
+// Resolve the destination only on an explicit handback. A remembered tab
+// may have been closed, moved to another window or become a task.
+async function backgroundForReturn(task,tabs,channel,sourceDocument) {
+  const {id,windowId,groupId} = task
+  if (sourceDocument) {
+    const frame = await chrome.webNavigation.getFrame({tabId:id,frameId:0})
+    if (frame?.documentId !== sourceDocument || !task.active) throw Error('Tab moved or activated.')
+  }
+  if (!task.active) return task
+  if (task.status !== 'complete' || task.incognito || !/^https?:/.test(task.url))
+    throw Error('Page still loading. Try Start again.')
+  const sameWindow = await chrome.tabs.query({windowId})
+  const current = sameWindow.find(t=>t.id === id)
+  if (!online || channel !== port) throw Error('Connection lost.')
+  if (!current?.active || current.groupId !== groupId || current.url !== task.url)
+    throw Error('Tab moved or activated.')
+  const candidates = sameWindow.filter(t=>
+    t.id !== id && t.groupId !== groupId && !t.incognito && !tabs.some(task=>task.id === t.id))
+  const previous = candidates.find(t=>t.id === returnTabs.get(windowId)?.id) ||
+    candidates.sort((a,b)=>b.lastAccessed-a.lastAccessed)[0]
+  if (previous) await chrome.tabs.update(previous.id,{active:true})
+  else await chrome.tabs.create({windowId,active:true})
+  const background = await chrome.tabs.get(id)
+  if (background.active || background.groupId !== groupId || background.windowId !== windowId || background.url !== task.url)
+    throw Error('Tab moved or activated.')
+  return background
+}
+
+async function handle({action, url, selector, value, document, host, sourceDocument}, channel) {
   const tabs = await owned()
   const {running = [], takenOver = []} = await chrome.storage.session.get(['running','takenOver'])
   const tracked = id => tabs.some(t => t.id === id)
@@ -89,12 +143,8 @@ async function handle({action, url, selector, value, document, host}, channel) {
     let task = tabs.find(t => t.id === Number(url))
     if (!task) throw Error('This tab is outside the current TabTiller group.')
     if (manual.has(task.id)) {
-      if (action === 'endTask') {
-        manual.delete(task.id)
-        await chrome.storage.session.set({takenOver:[...manual]})
-        return {tabId:task.id}
-      }
-      if (action !== 'giveBack') throw Error('Task taken over. Wait for Give control back in the side panel.')
+      if (action !== 'giveBack' && action !== 'endTask')
+        throw Error('Task taken over. Wait for Give control back in the side panel.')
     } else if (action === 'giveBack' || action === 'endTask') {
       throw Error('This task is not under manual control.')
     }
@@ -112,8 +162,11 @@ async function handle({action, url, selector, value, document, host}, channel) {
         activeAction = undefined
       }
     }
-    if (action === 'start' || action === 'giveBack') {
+    if (action === 'endTask') {
+      manual.delete(task.id)
+    } else if (action === 'start' || action === 'giveBack') {
       if ((await chrome.storage.local.get('paused')).paused) throw Error('Connection paused.')
+      if (action === 'giveBack') task = await backgroundForReturn(task,tabs,channel,sourceDocument)
       const groupId = task.groupId
       for (let n=0;n<30 && (!task.url || task.status==='loading');n++) {
         await new Promise(resolve=>setTimeout(resolve,100))
@@ -134,37 +187,45 @@ async function handle({action, url, selector, value, document, host}, channel) {
       await release(task.id)
       if (action === 'takeOver') manual.add(task.id)
     }
-    const count = tabs.filter(t => t.groupId === task.groupId && pending.has(t.id)).length
     const state = {running:[...pending],takenOver:[...manual]}
-    const updateTitle = ()=>chrome.tabGroups.update(task.groupId, count
-      ? {title:'▶ TabTiller · ' + count, color:'purple'}
-      : {title:action==='finish'?'✅ TabTiller':'TabTiller', color:'purple'})
+    const group = activity(task.groupId,tabs,state)
+    if (!group.count && !group.held) returnTabs.delete(task.windowId)
+    const done = !group.count && !group.held && action==='finish'
     try {
-      if (action === 'takeOver') {
+      if (action === 'takeOver' || action === 'endTask') {
         // Dragging a tab can temporarily prevent Chrome from updating a group.
         await chrome.storage.session.set(state)
-        await updateTitle().catch(e=>console.debug(e.message))
+        await updateGroup(task.groupId,group).catch(e=>console.debug(e.message))
       } else {
-        await updateTitle()
+        if (action === 'start' || action === 'giveBack') await rememberFront(task)
+        await updateGroup(task.groupId,group,done)
+        if ((action === 'start' || action === 'giveBack') && (!online || channel !== port)) {
+          // A lost bridge must not consume a manual hold during a handback.
+          await release(task.id)
+          await updateGroup(task.groupId,activity(task.groupId,tabs,{running,takenOver})).catch(console.debug)
+          throw Error('Connection lost.')
+        }
         await chrome.storage.session.set(state)
       }
     } catch (e) {
       await release(task.id)
+      if (action === 'start' && !tabs.some(t=>t.groupId === task.groupId &&
+        (running.includes(t.id) || takenOver.includes(t.id)))) returnTabs.delete(task.windowId)
       throw e
     }
-    const done = !count && action==='finish'
-    const overlay = done && (await chrome.storage.local.get('overlay')).overlay !== false && await toast(task.windowId)
+    const locale = done && await loadLanguage()
+    const overlay = done && (await chrome.storage.local.get('overlay')).overlay !== false && await toast(task.windowId,locale.text)
     let notified = false
     if (done && (await chrome.storage.local.get('alerts')).alerts && chrome.notifications) {
       try {
         await withTimeout(chrome.notifications.create('done-' + task.groupId, {
           type:'basic', iconUrl:chrome.runtime.getURL('icon.png'),
-          title:'TabTiller finished', message:'Your task is ready in the TabTiller group.', silent:true
+          title:locale.text('finished'), message:locale.text('notification'), silent:true
         }), 2000)
         notified = true
       } catch { /* Completion still counts when system notifications are unavailable. */ }
     }
-    return {tabId:task.id, groupId:task.groupId, remaining:count, notified, overlay}
+    return {tabId:task.id, groupId:task.groupId, remaining:group.count, notified, overlay}
   }
   if (action !== 'open') return {online, ids: tabs.map(t => t.id), running:[...pending], takenOver:[...manual], version:chrome.runtime.getManifest().version}
   const target = new URL(url)
@@ -179,7 +240,7 @@ async function handle({action, url, selector, value, document, host}, channel) {
   const tab = await chrome.tabs.create({active:false, windowId:win.id, url:target.href})
   try {
     const id = await chrome.tabs.group({tabIds:[tab.id], ...(existing ? {groupId} : {})})
-    if (!existing || !tabs.some(t => t.groupId === id && pending.has(t.id))) {
+    if (!existing || !tabs.some(t => t.groupId === id && (pending.has(t.id) || manual.has(t.id)))) {
       await chrome.tabGroups.update(id, {title:'TabTiller', color:'purple'})
       groups[win.id] = id
     }
@@ -205,8 +266,21 @@ function run(msg, channel) {
   return queue
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // The isolated toolbar can return only its own live top-level document.
+  // Never accept a tab ID or other actions from an injected script.
+  if (msg.action === 'returnHere' && sender.id === chrome.runtime.id && sender.tab?.active &&
+      sender.frameId === 0 && sender.documentId && /^https?:/.test(sender.url)) {
+    run({action:'giveBack',url:sender.tab.id,sourceDocument:sender.documentId})
+      .then(result=>reply({ok:!result.error}))
+    return true
+  }
   if (sender.url !== chrome.runtime.getURL('panel.html')) return
   if (pageActions.includes(msg.action)) return
+  if (msg.action === 'takeoverHint') {
+    showTakeover(msg.url).catch(console.debug)
+    reply({ok:true})
+    return
+  }
   run(msg).then(reply)
   return true
 })
@@ -230,23 +304,26 @@ async function reconcile(changedId, groupId) {
   for (const id of attached) if (!remaining.some(t=>t.id===id)) await release(id)
   if (tracked.length === ids.length && manual.length === takenOver.length && remaining.length === running.length) return
   // Drop ownership together with the manual hold. Rejoining cannot grant access.
-  await chrome.storage.session.set({ids:tracked,takenOver:manual,running:remaining.map(t=>t.id)})
-  if (remaining.length === running.length) return
+  const state = {ids:tracked,takenOver:manual,running:remaining.map(t=>t.id)}
+  await chrome.storage.session.set(state)
+  for (const [win,{groupId}] of returnTabs) {
+    const {count,held} = activity(groupId,tabs,state)
+    if (!count && !held) returnTabs.delete(win)
+  }
   for (const id of Object.values(groups)) {
     const group = await chrome.tabGroups.get(id).catch(()=>null)
-    if (!group?.title.startsWith('▶ TabTiller · ')) continue
-    const count = remaining.filter(t => t.groupId === id).length
-    await chrome.tabGroups.update(id, count
-      ? {title:'▶ TabTiller · ' + count, color:'purple'}
-      : {title:'TabTiller', color:'purple'})
+    if (!group?.title || !(group.title.startsWith('▶ TabTiller · ') || /^⏸ .* · TabTiller/.test(group.title))) continue
+    await updateGroup(id,activity(id,tabs,state)).catch(e=>console.debug(e.message))
   }
 }
 function onMembershipChange(id, groupId) {
   queue = queue.then(()=>reconcile(id,groupId)).catch(e=>console.debug(e.message))
 }
 chrome.tabs.onRemoved.addListener(id=>onMembershipChange(id))
-chrome.tabs.onUpdated.addListener((id, change) => {
+chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if ('groupId' in change) onMembershipChange(id, change.groupId)
+  if (change.status==='complete' && tab.active && returnTabs.get(tab.windowId)?.groupId===tab.groupId &&
+      !attached.has(id)) showTakeover(id).catch(console.debug)
 })
 
 async function stopAll() {
@@ -259,30 +336,76 @@ async function stopAll() {
 chrome.debugger.onDetach.addListener(({tabId}) => {
   if (attached.delete(tabId)) run({action:'cancel',url:tabId})
 })
-chrome.tabs.onActivated.addListener(({tabId})=>{
-  if (!attached.has(tabId)) return
+async function showTakeover(tabId) {
+  if ((await chrome.storage.local.get('overlay')).overlay === false) return
+  const {text} = await loadLanguage()
+  const task = (await owned()).find(t=>t.id === tabId)
+  if (!task?.active || !(await chrome.storage.session.get('takenOver')).takenOver?.includes(tabId)) return
+  await toast(task.windowId,text,tabId)
+}
+chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
+  if (!attached.has(tabId)) {
+    const previous = returnTabs.get(windowId)
+    if (previous) chrome.tabs.get(tabId).then(tab=>{
+      if (tab.windowId === windowId && tab.groupId !== previous.groupId) previous.id=tabId
+    }).catch(()=>{})
+    return
+  }
   // Invalidate in-flight checks immediately, before the queue drains.
   release(tabId)
-  run({action:'takeOver',url:tabId})
+  run({action:'takeOver',url:tabId}).then(result=>{
+    if (!result.error) return showTakeover(tabId)
+  }).catch(console.debug)
 })
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true})
-chrome.runtime.onInstalled.addListener(()=>{
-  chrome.contextMenus.removeAll().then(()=>chrome.contextMenus.create({
-    id:'background',title:'Open in TabTiller group',contexts:['link'],targetUrlPatterns:['http://*/*','https://*/*']
-  }))
-})
+async function installMenu() {
+  const {text} = await loadLanguage()
+  await chrome.contextMenus.removeAll()
+  chrome.contextMenus.create({
+    id:'background',title:text('menu'),contexts:['link'],targetUrlPatterns:['http://*/*','https://*/*']
+  })
+}
+chrome.runtime.onInstalled.addListener(installMenu)
+async function updateMenu() {
+  const {text} = await loadLanguage()
+  await chrome.contextMenus.update('background',{title:text('menu')}).catch(installMenu)
+}
+chrome.runtime.onStartup.addListener(updateMenu)
 chrome.contextMenus.onClicked.addListener(info=>{
   if (info.menuItemId==='background') run({action:'open',url:info.linkUrl})
 })
 
 async function showActivity() {
-  const {running=[]} = await chrome.storage.session.get('running')
-  await chrome.action.setBadgeBackgroundColor({color:'#6041ad'})
-  await chrome.action.setBadgeText({text:running.length ? String(running.length) : ''})
-  await chrome.action.setTitle({title:running.length
-    ? 'TabTiller working · '+running.length+' · Open panel to take over'
+  const {text} = await loadLanguage()
+  const {running=[],takenOver=[]} = await chrome.storage.session.get(['running','takenOver'])
+  const held = takenOver.length
+  await chrome.action.setBadgeBackgroundColor({color:held ? '#b65c00' : '#6041ad'})
+  await chrome.action.setBadgeText({text:held ? '!' : running.length ? String(running.length) : ''})
+  await chrome.action.setTitle({title:held
+    ? 'TabTiller · '+text('pendingReturn')+' '+held+'\n'+text('panelHint')
+    : running.length
+    ? text('working').replace('{count}',running.length)
     : 'TabTiller'})
 }
+async function translateGroups() {
+  const {running=[],takenOver=[]} = await chrome.storage.session.get(['running','takenOver'])
+  if (!takenOver.length) return
+  const tabs = await owned()
+  const groups = new Set(tabs.filter(t=>takenOver.includes(t.id)).map(t=>t.groupId))
+  for (const id of groups) await updateGroup(id,activity(id,tabs,{running,takenOver}))
+}
 chrome.storage.onChanged.addListener((changes,area)=>{
-  if (area==='session' && changes.running) showActivity()
+  if (area==='local' && changes.language) {
+    updateMenu()
+    showActivity()
+    queue = queue.then(translateGroups).catch(e=>console.debug(e.message))
+  } else if (area==='session' && (changes.running || changes.takenOver)) {
+    showActivity()
+    // Ending a task can leave its tab visible. Only message existing banners.
+    const held = changes.takenOver
+    for (const id of held?.oldValue || []) {
+      if (!held.newValue?.includes(id))
+        chrome.tabs.sendMessage(id,{action:'dismissTakeover'},{frameId:0}).catch(()=>{})
+    }
+  }
 })

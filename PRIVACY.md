@@ -4,7 +4,7 @@ Effective December 31, 2026. This covers the Chrome extension and its optional m
 
 ## What the software handles
 
-TabTiller uses task URLs, tab titles, window and group IDs, loading and activation events, frame origins and document IDs to group pages, target the intended document and stop when you take over. It checks the active tab for eligibility to display a completion banner. You can disable the banner in the side panel.
+TabTiller uses task URLs, tab titles, window and group IDs, loading and activation events, frame origins and document IDs to group pages, target the intended document and stop when you take over. It checks the active tab to display a handback control only on the task tab you selected, or a completion banner on the current page in the same window. You can disable both banners in the side panel. The tab group and toolbar still indicate tasks awaiting your return.
 
 Local commands can request control labels, selectors and states, compare page text with an expected string, enter form values such as names, click controls and select staged images or videos. This can involve personal information, website content, browsing activity and task actions. The debugger attaches to running task tabs for cancellation and file selection. TabTiller does not record general keystrokes or capture network traffic.
 
@@ -18,7 +18,7 @@ TabTiller uses and transfers data only for the requested browser features, consi
 
 ## Retention and control
 
-Chrome session storage holds task, window and group identifiers and running or manual control status until cleared or the browser session ends. When you take over from the side panel, the panel can remember the previous tab ID in memory to switch back when you give control back. Local extension storage retains pause, banner and notification settings until changed or removed. The helper does not maintain a task log. Shell history, browser history, third-party clients and destination sites may retain their own records.
+Chrome session storage holds task, window and group identifiers and running or manual control status until cleared or the browser session ends. While a window has active or manually held tasks, the extension remembers the most recently selected non-task tab ID in memory. Only an explicit click on Give control back in the task bar or side panel can trigger a return. The extension checks tab IDs, groups and access times in that window for a suitable destination and opens a new tab if needed. Local extension storage retains language, pause, banner and notification settings until changed or removed. The helper does not maintain a task log. Shell history, browser history, third-party clients and destination sites may retain their own records.
 
 Cancel a task to stop it, or select its tab to take over until you give control back or end the task. Pause disconnects the bridge. Neither reverses completed actions. Remove the extension and run `python3 group.py uninstall` from the checkout to remove the helper registration and launcher. Delete staged files in `~/TabTillerUploads/` manually and clear any history you want to remove.
 
