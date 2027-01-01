@@ -117,8 +117,6 @@ async function changeControl(action, tab) {
     const task = await chrome.tabs.get(id)
     if (task.groupId !== tab.groupId || task.windowId !== tab.windowId || task.active) return
     await chrome.tabs.update(id,{active:true})
-    // The task was still in the background when the worker detached.
-    send({action:'takeoverHint',url:id})
   }
 }
 
@@ -241,10 +239,13 @@ bindSwitch($('#alerts'),false,{permissions:['notifications']})
 chrome.storage.onChanged.addListener((changes,area)=>{
   if (area === 'local' && changes.language) updateLanguage()
   else if (area === 'session') {
-    // A direct takeover can otherwise leave the return button hidden by a filter.
+    // Follow explicit page actions without losing other tabs still held.
     const held = changes.takenOver
     if (filter !== 'all' && held?.newValue?.some(id=>!held.oldValue?.includes(id)))
       selectFilter('manual')
+    else if (filter === 'manual' && held?.newValue?.length===0 &&
+             held.oldValue?.some(id=>changes.running?.newValue?.includes(id)))
+      selectFilter('running')
     refresh()
   }
 })

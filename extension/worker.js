@@ -184,6 +184,10 @@ async function handle({action, url, selector, value, document, host, sourceDocum
       pending.add(task.id)
     } else {
       if (!pending.delete(task.id)) throw Error('This tab has no running task.')
+      if (action === 'takeOver' && sourceDocument) {
+        const frame = await chrome.webNavigation.getFrame({tabId:task.id,frameId:0})
+        if (frame?.documentId !== sourceDocument) throw Error('Tab moved or activated.')
+      }
       await release(task.id)
       if (action === 'takeOver') manual.add(task.id)
     }
@@ -266,21 +270,17 @@ function run(msg, channel) {
   return queue
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  // The isolated toolbar can return only its own live top-level document.
-  // Never accept a tab ID or other actions from an injected script.
-  if (msg.action === 'returnHere' && sender.id === chrome.runtime.id && sender.tab?.active &&
+  // Page controls always address the sender's own top-level document.
+  if ((msg.action === 'returnHere' || msg.action === 'takeOverHere') &&
+      sender.id === chrome.runtime.id && sender.tab?.active &&
       sender.frameId === 0 && sender.documentId && /^https?:/.test(sender.url)) {
-    run({action:'giveBack',url:sender.tab.id,sourceDocument:sender.documentId})
+    const action = msg.action === 'takeOverHere' ? 'takeOver' : 'giveBack'
+    run({action,url:sender.tab.id,sourceDocument:sender.documentId})
       .then(result=>reply({ok:!result.error}))
     return true
   }
   if (sender.url !== chrome.runtime.getURL('panel.html')) return
   if (pageActions.includes(msg.action)) return
-  if (msg.action === 'takeoverHint') {
-    showTakeover(msg.url).catch(console.debug)
-    reply({ok:true})
-    return
-  }
   run(msg).then(reply)
   return true
 })
@@ -322,8 +322,7 @@ function onMembershipChange(id, groupId) {
 chrome.tabs.onRemoved.addListener(id=>onMembershipChange(id))
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if ('groupId' in change) onMembershipChange(id, change.groupId)
-  if (change.status==='complete' && tab.active && returnTabs.get(tab.windowId)?.groupId===tab.groupId &&
-      !attached.has(id)) showTakeover(id).catch(console.debug)
+  if (change.status==='complete' && tab.active && tab.groupId !== -1) refreshTaskBar(id)
 })
 
 async function stopAll() {
@@ -336,26 +335,36 @@ async function stopAll() {
 chrome.debugger.onDetach.addListener(({tabId}) => {
   if (attached.delete(tabId)) run({action:'cancel',url:tabId})
 })
-async function showTakeover(tabId) {
-  if ((await chrome.storage.local.get('overlay')).overlay === false) return
-  const {text} = await loadLanguage()
-  const task = (await owned()).find(t=>t.id === tabId)
-  if (!task?.active || !(await chrome.storage.session.get('takenOver')).takenOver?.includes(tabId)) return
-  await toast(task.windowId,text,tabId)
+// Serialize toolbar changes per tab, separately from the command queue. An
+// activation or a navigation must never interrupt an in-flight page action.
+const toolbars = new Map()
+function refreshTaskBar(id,previouslyTracked=false) {
+  const previous = toolbars.get(id) || Promise.resolve()
+  const current = previous.then(async()=>{
+    const {running=[],takenOver=[],groups={}} = await chrome.storage.session.get(['running','takenOver','groups'])
+    const manual = takenOver.includes(id)
+    const live = manual || (running.includes(id) && attached.has(id))
+    if (!live && !previouslyTracked) return
+    const tab = live && await chrome.tabs.get(id).catch(()=>null)
+    if (!tab?.active || tab.groupId !== groups[tab.windowId] ||
+        (await chrome.storage.local.get('overlay')).overlay === false) {
+      await chrome.tabs.sendMessage(id,{action:'dismissTaskBar'},{frameId:0}).catch(()=>{})
+      return
+    }
+    const {text} = await loadLanguage()
+    await toast(tab.windowId,text,id,manual)
+  }).catch(console.debug).finally(()=>{
+    if (toolbars.get(id) === current) toolbars.delete(id)
+  })
+  toolbars.set(id,current)
 }
 chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
-  if (!attached.has(tabId)) {
-    const previous = returnTabs.get(windowId)
-    if (previous) chrome.tabs.get(tabId).then(tab=>{
-      if (tab.windowId === windowId && tab.groupId !== previous.groupId) previous.id=tabId
-    }).catch(()=>{})
-    return
-  }
-  // Invalidate in-flight checks immediately, before the queue drains.
-  release(tabId)
-  run({action:'takeOver',url:tabId}).then(result=>{
-    if (!result.error) return showTakeover(tabId)
-  }).catch(console.debug)
+  const previous = returnTabs.get(windowId)
+  chrome.tabs.get(tabId).then(tab=>{
+    if (tab.windowId !== windowId || !tab.active) return
+    if (previous && tab.groupId !== previous.groupId) previous.id=tabId
+    if (tab.groupId !== -1) refreshTaskBar(tabId)
+  }).catch(()=>{})
 })
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true})
 async function installMenu() {
@@ -395,17 +404,23 @@ async function translateGroups() {
   for (const id of groups) await updateGroup(id,activity(id,tabs,{running,takenOver}))
 }
 chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area==='local' && (changes.overlay || changes.language)) {
+    chrome.storage.session.get(['running','takenOver']).then(({running=[],takenOver=[]})=>{
+      for (const id of [...running,...takenOver]) refreshTaskBar(id)
+    })
+  }
   if (area==='local' && changes.language) {
     updateMenu()
     showActivity()
     queue = queue.then(translateGroups).catch(e=>console.debug(e.message))
   } else if (area==='session' && (changes.running || changes.takenOver)) {
     showActivity()
-    // Ending a task can leave its tab visible. Only message existing banners.
-    const held = changes.takenOver
-    for (const id of held?.oldValue || []) {
-      if (!held.newValue?.includes(id))
-        chrome.tabs.sendMessage(id,{action:'dismissTakeover'},{frameId:0}).catch(()=>{})
+    const changed = new Set()
+    for (const key of ['running','takenOver']) {
+      const {oldValue=[],newValue=[]} = changes[key] || {}
+      for (const id of oldValue) if (!newValue.includes(id)) changed.add(id)
+      for (const id of newValue) if (!oldValue.includes(id)) changed.add(id)
     }
+    for (const id of changed) refreshTaskBar(id,true)
   }
 })

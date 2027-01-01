@@ -24,16 +24,18 @@ async function attachTask(tab) {
   attached.add(tab.id)
   try {
     await withTimeout(chrome.debugger.sendCommand({tabId:tab.id},'Page.enable'), 5000)
-    await ensureBackground(tab)
+    await ensureTask(tab,{starting:true})
   } catch (e) {
     await release(tab.id)
     throw e
   }
 }
 
-async function ensureBackground(tab) {
+// Startup and handback require a background target. Once running, selecting
+// that same tab to watch does not change its eligibility for page commands.
+async function ensureTask(tab,{starting=false}={}) {
   const current = await chrome.tabs.get(tab.id)
-  if (!attached.has(tab.id) || current.active || current.incognito ||
+  if (!attached.has(tab.id) || (starting && current.active) || current.incognito ||
       current.status !== 'complete' || current.groupId !== tab.groupId ||
       current.windowId !== tab.windowId || current.url !== tab.url)
     throw Error('Task changed, loading or taken over. Check before continuing.')
@@ -56,14 +58,14 @@ async function attachMedia(tab,frame,selector,file,host,signal) {
   const latest = await chrome.webNavigation.getFrame({tabId:tab.id,frameId:0})
   if (latest?.documentId !== frame.documentId || latest.url !== tab.url)
     throw Error('Page changed before upload.')
-  await ensureBackground(tab)
+  await ensureTask(tab)
   signal.throwIfAborted()
   await command('DOM.setFileInputFiles',{nodeId,files:[file]})
   return {attached:true}
 }
 
 async function operate(tab,action,selector,value,documentId,host,signal) {
-  await ensureBackground(tab)
+  await ensureTask(tab)
   const frames = (await chrome.webNavigation.getAllFrames({tabId:tab.id}) || [])
     .filter(f=>f.documentId && f.documentLifecycle==='active' && /^https?:/.test(f.url))
   const top = frames.find(f=>f.frameId===0)
@@ -78,7 +80,7 @@ async function operate(tab,action,selector,value,documentId,host,signal) {
     signal.throwIfAborted()
     return attachMedia(tab,frame,selector,value,host,signal)
   }
-  await ensureBackground(tab)
+  await ensureTask(tab)
   signal.throwIfAborted()
   const [reply] = await chrome.scripting.executeScript({
     target:{tabId:tab.id,documentIds:[frame.documentId]},args:[action,selector,value],
@@ -138,18 +140,21 @@ async function operate(tab,action,selector,value,documentId,host,signal) {
   return reply?.result || {error:'Page changed. Check before retrying.'}
 }
 
-async function toast(windowId,text,manualId) {
+async function toast(windowId,text,taskId,manual) {
   const [front] = await chrome.tabs.query({active:true,windowId})
   if (!front || !/^https?:/.test(front.url) || front.incognito) return false
-  if (manualId !== undefined && front.id !== manualId) return false
-  const handback = manualId === undefined ? null : {
-    label:text('giveBack'), hint:text('returnTab'), failed:text('returnFailed')
+  if (taskId !== undefined && front.id !== taskId) return false
+  const control = taskId === undefined ? null : {
+    action:manual ? 'returnHere' : 'takeOverHere',
+    label:text(manual ? 'giveBack' : 'takeOver'),
+    hint:text(manual ? 'returnTab' : 'takeOverHint'),
+    failed:text(manual ? 'returnFailed' : 'takeOverFailed')
   }
   try {
     await withTimeout(chrome.scripting.executeScript({
       target:{tabId:front.id},
-      args:[text(handback ? 'control' : 'finished'),text('dismiss'),handback],
-      func:(message,dismiss,handback)=>{
+      args:[text(control ? (manual ? 'control' : 'running') : 'finished'),text('dismiss'),control],
+      func:(message,dismiss,control)=>{
         if (document.hidden) return
         globalThis.closeTabTillerToast?.()
         const host = document.createElement('div')
@@ -158,45 +163,45 @@ async function toast(windowId,text,manualId) {
         const root = host.attachShadow({mode:'closed'})
         root.innerHTML = `<style>
         div{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 9px;border-radius:24px;background:#142522;color:#fff;box-shadow:0 2px 5px #081d1926,0 8px 24px #081d1933;font:600 13px/1.35 system-ui;overflow-wrap:anywhere}
-        div:has(.return){pointer-events:auto}
+        div:has(.action){pointer-events:auto}
         b{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#86f3c5;background:#245045;font:700 14px monospace}
         button{flex:none;pointer-events:auto;cursor:pointer;font:20px/1 system-ui;border:0;background:none;color:#c2cfc9;border-radius:20px;padding:0;width:26px;height:26px}
         button:hover{background:#fff2;color:white}
         button:focus-visible{outline:2px solid white;outline-offset:2px}
-        .return{flex:0 1 auto;min-width:0;height:auto;min-height:30px;width:auto;background:#89edc3;color:#0e352a;padding:5px 13px;font:600 13px/1.3 system-ui}
-        .return:hover{color:#0e352a;background:#adf8d8}
-        .return:disabled{opacity:.7;cursor:wait}
-        @media(max-width:400px){div{gap:7px}b{display:none}.return{padding-inline:10px}}
+        .action{flex:0 1 auto;min-width:0;height:auto;min-height:30px;width:auto;background:#89edc3;color:#0e352a;padding:5px 13px;font:600 13px/1.3 system-ui}
+        .action:hover{color:#0e352a;background:#adf8d8}
+        .action:disabled{opacity:.7;cursor:wait}
+        @media(max-width:400px){div{gap:7px}b{display:none}.action{padding-inline:10px}}
         @media print{div{display:none}}
         </style><div><b aria-hidden="true">✓</b><span></span><button>×</button></div>`
         const label = root.querySelector('span')
         const dismissButton = root.querySelector('button')
         label.textContent=message
-        const onMessage = msg=>{if (msg.action==='dismissTakeover') close()}
+        const onMessage = msg=>{if (msg.action==='dismissTaskBar') close()}
         const close = ()=>{
           host.remove()
-          if (handback && chrome.runtime?.id) chrome.runtime.onMessage.removeListener(onMessage)
+          if (control && chrome.runtime?.id) chrome.runtime.onMessage.removeListener(onMessage)
           if (globalThis.closeTabTillerToast === close) delete globalThis.closeTabTillerToast
         }
         globalThis.closeTabTillerToast = close
         dismissButton.setAttribute('aria-label',dismiss)
         dismissButton.onclick=close
-        if (handback) {
-          root.querySelector('b').textContent='>_'
+        if (control) {
+          root.querySelector('b').textContent=control.action==='takeOverHere' ? '▶' : '>_'
           const button = document.createElement('button')
-          button.className='return'
-          button.textContent=handback.label
-          button.title=handback.hint
+          button.className='action'
+          button.textContent=control.label
+          button.title=control.hint
           button.onclick=async event=>{
             if (!event.isTrusted || !navigator.userActivation.isActive || document.hidden || button.disabled ||
                 !host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return
             event.stopPropagation()
             button.disabled=true
             try {
-              const result = await chrome.runtime.sendMessage({action:'returnHere'})
+              const result = await chrome.runtime.sendMessage({action:control.action})
               if (result?.ok) return close()
-            } catch { /* Keep the user in control if the extension is unavailable. */ }
-            label.textContent=handback.failed
+            } catch { /* A failed request does not confirm a change of control. */ }
+            label.textContent=control.failed
             button.disabled=false
           }
           dismissButton.before(button)

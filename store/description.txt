@@ -6,7 +6,8 @@ Getting started
 • Use the included local demo to try a form without a website account.
 
 Control the task
-• Only tabs created by TabTiller and still in their assigned group can start tasks. Selecting a running tab stops automation. The side panel also offers Take over and Pause.
+• Start a task in a background tab created by TabTiller and still in its assigned group. Select it to watch the script continue filling fields and clicking buttons.
+• Before editing, click Take over on the task bar or in the side panel. Click Give control back to return the task to the background. Pause stops all running tasks and disconnects the helper.
 • List controls, target a specific document, check expected text or attach a staged image or video to a file input on the specified HTTPS host. Websites may upload files immediately or open their own dialogs.
 • Chrome displays a debugging notice during tasks. The debugger connects to the task tab for session control and media selection.
 
