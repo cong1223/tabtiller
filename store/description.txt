@@ -6,8 +6,9 @@ Getting started
 • Use the included local demo to try a form without a website account.
 
 Control the task
-• Start a task in a background tab created by TabTiller and still in its assigned group. Select it to watch the script continue filling fields and clicking buttons.
-• Before editing, click Take over on the task bar or in the side panel. Click Give control back to return the task to the background. Pause stops all running tasks and disconnects the helper.
+• Start a task in a background tab created by TabTiller and still in its assigned group. Select it and scroll while the script continues working.
+• When the blue border is visible, your first click on the page takes control without pressing the button underneath. Wait for “You’re in control” before clicking again or typing. If the border is missing, use Take over in the side panel.
+• Click Give control back to return the task to the background. A brief banner marks completion of the last task in the group. Pause stops all running tasks and disconnects the helper.
 • List controls, target a specific document, check expected text or attach a staged image or video to a file input on the specified HTTPS host. Websites may upload files immediately or open their own dialogs.
 • Chrome displays a debugging notice during tasks. The debugger connects to the task tab for session control and media selection.
 

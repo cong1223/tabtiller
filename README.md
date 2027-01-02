@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
 **Give a local agent a Chrome tab without giving up the tab you’re using.**
 
-TabTiller opens a purple group in your regular Chrome window. A script can fill a form, select an option and click a button in a background tab while you keep typing in the foreground. Select the task tab to watch it run. Before editing, click **Take over** on the page or in the side panel. Chrome’s debugging bar also provides a Cancel button.
+TabTiller opens a purple group in your regular Chrome window. A script can fill a form, select an option and click a button in a background tab while you keep typing in the foreground. Select the task tab to watch it run. When the blue border is visible, click the page once to take over. Wait for **You’re in control** before clicking a page button. Chrome’s debugging bar also provides a Cancel button.
 
 Use it for a predictable workflow with known CSS selectors, such as testing a local form. The CLI can list controls and check expected text. Verify the actual outcome separately. A website can still open a window, start a download or display a dialog.
 
@@ -33,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 A fresh connection looks like this. The version follows the loaded extension.
 
 ```json
-{"online":true,"ids":[],"running":[],"takenOver":[],"version":"0.8.3"}
+{"online":true,"ids":[],"running":[],"takenOver":[],"version":"0.8.4"}
 ```
 
 ## Language
@@ -66,7 +66,7 @@ Look for **Ada / Tabs** in the background tab title or the side panel. The demo 
 ~/.local/bin/tabtiller finish "$TAB"
 ```
 
-The last successful task changes the group to **✅ TabTiller**. If the preview failed, use `~/.local/bin/tabtiller cancel "$TAB"` instead. Stop the local server with Ctrl+C and close the demo tab when done.
+When the last task in the group finishes successfully, the group changes to **✅ TabTiller**. A black **TabTiller finished** banner appears at the top of the active HTTP(S) page in that window. It disappears after four seconds or when you click ×. If the preview failed, use `~/.local/bin/tabtiller cancel "$TAB"` instead. Stop the local server with Ctrl+C and close the demo tab when done.
 
 ## Commands
 
@@ -93,10 +93,12 @@ If an established connection drops, TabTiller stops the tasks and makes up to fo
 
 Start the new task while its tab is in the background. The extension badge counts running tabs and changes to an orange **!** while any tab is under manual control. Background commands never select tabs. Site scripts can still open windows or file pickers. Stop and ask before switching to desktop control.
 
-1. Select a running tab to watch. The bar at the top shows **Running** and a **Take over** button. The script can still fill fields and click buttons while you watch. Switching tabs or dismissing the bar leaves the task running.
-2. **Before you edit, click Take over** on the bar or in the side panel. The debugger detaches and the bar changes to **You’re in control** and **Give control back**. Even with the panel closed, the orange group label **⏸ Awaiting return 1 · TabTiller** shows the number of tabs you control. Other tasks keep running, with a count next to **▶**. The group cannot show completion while a tab awaits return.
+1. **Watch.** Select the tab or scroll while the script continues to fill fields and click buttons. By default, the page has a glowing blue border, a top bar showing **TabTiller is working** and **Take over**, and a **Click to take over** hint near the pointer. Clicking × hides the bar until you switch away and back. The border and click-to-take-over behavior stay in place.
+2. **Take over.** With the border visible, your first click on the page takes control without activating the button underneath. You can also click **Take over** on the bar or in the side panel. The debugger detaches. Wait for **You’re in control** and **TabTiller is paused** before clicking again or typing. The orange group label **⏸ Awaiting return 1 · TabTiller** counts tabs you control. Other tasks keep running, with a count next to **▶**. The group cannot show completion while a tab awaits return.
 3. Click **Give control back** on that bar or under **Yours** in the side panel. If the task is still selected, TabTiller switches to your previous non-task tab in the same window or another available non-task tab. If none is available, it opens a new tab. If you already switched away, your selection stays put. Dismissing the bar, switching tabs, reconnecting or running `start` cannot resume a task you control.
 4. Check `tabtiller status`. The same tab ID moves from `takenOver` to `running`. Inspect the current page before issuing the next command. TabTiller never replays a command or relaunches an exited script. Choose **End task** instead to leave the tab idle.
+
+To scroll inside an embedded frame, take over first. TabTiller does not intercept keyboard input. Turning off **Page banners and click to take over** in the side panel also disables the border and click-to-take-over behavior. If a task is running without a border, including on pages where Chrome restricts the extension, click **Take over** in the side panel and confirm the tab appears under **Yours** before editing.
 
 Run frames, verify the origin and assign the chosen document field to DOC. Verify embedded origins separately. Obtain a new ID after navigation.
 
@@ -138,11 +140,11 @@ Local CLI → Unix socket → Python bridge ↔ Chrome Native Messaging ↔ exte
 | --- | --- |
 | debugger | Attaches to a task tab during a run. Chrome owns the warning and cancellation UI. |
 | tabs, tabGroups, storage | Track task IDs and the previous non-task tab ID, display task titles, group pages and remember preferences. |
-| scripting, webNavigation, all HTTP(S) sites | Check the target document and perform fixed actions. The task bar lets you take over a running tab or give control back. The completion banner appears on the active page in the same window for four seconds. You can dismiss either or disable both in the side panel. |
+| scripting, webNavigation, all HTTP(S) sites | Check the target document, perform fixed actions and display the border, takeover and return controls, and completion banner. TabTiller uses the pointer position locally to place the takeover hint and scroll the area under the pointer. It never saves or sends the coordinates. |
 | nativeMessaging, sidePanel, contextMenus | Connect the local bridge and provide browser controls. |
 | notifications | Optional desktop notifications enabled by the user. |
 
-Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, full-page text exports, cookies or network capture.
+Review [the manifest](extension/manifest.json), [task actions](extension/tasks.js), [page controls](extension/overlay.js) and [bridge](group.py) before installation. The CLI does not expose arbitrary JavaScript, full-page text exports, cookies or network capture.
 
 ## Troubleshooting
 

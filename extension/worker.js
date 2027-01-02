@@ -1,4 +1,4 @@
-importScripts('i18n.js','tasks.js')
+importScripts('i18n.js','tasks.js','overlay.js')
 const pageActions = ['click','fill','frames','controls','check','upload']
 const name = 'local.chrome_group.bridge'
 let port, online = false, queue = Promise.resolve()
@@ -218,7 +218,9 @@ async function handle({action, url, selector, value, document, host, sourceDocum
       throw e
     }
     const locale = done && await loadLanguage()
-    const overlay = done && (await chrome.storage.local.get('overlay')).overlay !== false && await toast(task.windowId,locale.text)
+    // A late running frame must not cover the completion notice or block the page.
+    const overlay = done && (await chrome.storage.local.get('overlay')).overlay !== false &&
+      await enqueueBar(task.id,()=>toast(task.windowId,locale.text))
     let notified = false
     if (done && (await chrome.storage.local.get('alerts')).alerts && chrome.notifications) {
       try {
@@ -338,9 +340,16 @@ chrome.debugger.onDetach.addListener(({tabId}) => {
 // Serialize toolbar changes per tab, separately from the command queue. An
 // activation or a navigation must never interrupt an in-flight page action.
 const toolbars = new Map()
-function refreshTaskBar(id,previouslyTracked=false) {
+function enqueueBar(id,render) {
   const previous = toolbars.get(id) || Promise.resolve()
-  const current = previous.then(async()=>{
+  const current = previous.then(render).catch(console.debug).finally(()=>{
+    if (toolbars.get(id) === current) toolbars.delete(id)
+  })
+  toolbars.set(id,current)
+  return current
+}
+function refreshTaskBar(id,previouslyTracked=false) {
+  return enqueueBar(id,async()=>{
     const {running=[],takenOver=[],groups={}} = await chrome.storage.session.get(['running','takenOver','groups'])
     const manual = takenOver.includes(id)
     const live = manual || (running.includes(id) && attached.has(id))
@@ -348,15 +357,12 @@ function refreshTaskBar(id,previouslyTracked=false) {
     const tab = live && await chrome.tabs.get(id).catch(()=>null)
     if (!tab?.active || tab.groupId !== groups[tab.windowId] ||
         (await chrome.storage.local.get('overlay')).overlay === false) {
-      await chrome.tabs.sendMessage(id,{action:'dismissTaskBar'},{frameId:0}).catch(()=>{})
+      await withTimeout(chrome.tabs.sendMessage(id,{action:'dismissTaskBar'},{frameId:0}),2000).catch(()=>{})
       return
     }
     const {text} = await loadLanguage()
     await toast(tab.windowId,text,id,manual)
-  }).catch(console.debug).finally(()=>{
-    if (toolbars.get(id) === current) toolbars.delete(id)
   })
-  toolbars.set(id,current)
 }
 chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
   const previous = returnTabs.get(windowId)

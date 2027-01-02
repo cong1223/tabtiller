@@ -316,6 +316,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
       }
     }
 
+    const working='TabTiller is working'
     // Watching a running tab must not interrupt its work or claim manual control.
     await bg.bringToFront()
     const banner = bg.locator('html > div[role="status"]')
@@ -331,18 +332,96 @@ const cli = (...args) => from(other,'.agent-b',...args)
     await bg.evaluate(()=>{
       const button=document.createElement('button')
       button.id='apply'
-      button.onclick=()=>document.querySelector('#copy').textContent='测试文案'
+      button.textContent='Publish'
+      button.style.cssText='position:fixed;top:180px;left:50px;width:120px;height:48px'
+      button.onclick=()=>{
+        document.querySelector('#copy').textContent='测试文案'
+        button.dataset.count=String(Number(button.dataset.count||0)+1)
+      }
       document.body.append(button)
+      document.body.style.height='200vh'
+      document.body.insertAdjacentHTML('beforeend','<div id="feed" style="position:fixed;top:260px;left:50px;width:180px;height:90px;overflow:auto"><div style="height:360px">Feed</div></div>')
     })
     assert.ok(cmd('click','#apply').ok)
     assert.ok(cmd('check','#copy','测试文案').matches)
     assert.equal(await active(),next.tabId)
-    await clickBar(bg,'Dismiss','Running')
+    const count=()=>bg.locator('#apply').getAttribute('data-count')
+    assert.equal(await count(),'1')
+    await banner.evaluate(host=>host.click())
+    await bg.mouse.move(90,280)
+    await bg.mouse.wheel(0,70)
+    await bg.waitForFunction(()=>document.querySelector('#feed').scrollTop>0,null,{timeout:2000})
+    await bg.mouse.move(480,300)
+    await bg.mouse.wheel(0,100)
+    await bg.waitForFunction(()=>scrollY>0,null,{timeout:2000})
+    assert.deepEqual(status().takenOver,[])
+    await bg.mouse.click(90,200)
+    assert.equal(await count(),'1','The first real click must only take over')
+    await waitGroup('Awaiting return 1','orange')
+    assert.throws(()=>cmd('click','#apply'),/taken over/i)
+    await bg.locator('#apply').click({timeout:2500})
+    assert.equal(await count(),'2','The next click should reach the page once')
+    await clickBar(bg,'Give control back','TabTiller is paused')
+    await waitGroup('▶ TabTiller · 1','purple')
     await banner.waitFor({state:'detached',timeout:3000})
-    await page.bringToFront()
-    assert.deepEqual(status().running,[next.tabId])
+    console.log('PASS scrolling and script clicks keep running, first pointer click only takes over')
+
+    // A collapsed bar must not expose embedded controls to the first click.
+    await bg.evaluate(()=>{
+      const frame=document.createElement('iframe')
+      frame.src='https://embedded.example/panel'
+      frame.style.cssText='position:fixed;left:320px;top:140px'
+      document.body.append(frame)
+    })
+    const embedded=bg.frameLocator('iframe').getByRole('tab')
+    await embedded.waitFor({timeout:3000})
     await bg.bringToFront()
-    await clickBar(bg,'Take over','Running')
+    await clickBar(bg,'Dismiss',working)
+    assert.deepEqual(status().running,[next.tabId])
+    const box=await embedded.boundingBox()
+    await bg.mouse.click(box.x+box.width/2,box.y+box.height/2)
+    assert.equal(await embedded.innerText(),'Ads')
+    await waitGroup('Awaiting return 1','orange')
+    await embedded.click({timeout:2500})
+    assert.equal(await embedded.innerText(),'Enabled')
+    await clickBar(bg,'Give control back','You’re in control')
+    await waitGroup('▶ TabTiller · 1','purple')
+    await banner.waitFor({state:'detached',timeout:3000})
+    await bg.evaluate(()=>document.querySelector('iframe').remove())
+    console.log('PASS a collapsed running bar still protects cross-origin frame controls')
+
+    // Native modal dialogs render above even the maximum z-index.
+    await bg.bringToFront()
+    await banner.waitFor({timeout:3000})
+    const modalBar=bg.locator('dialog > div[role="status"]')
+    await bg.evaluate(()=>{
+      const transient=document.createElement('dialog')
+      document.body.append(transient)
+      transient.showModal()
+    })
+    await modalBar.waitFor({timeout:2000})
+    await bg.evaluate(()=>document.querySelector('dialog').remove())
+    await banner.waitFor({timeout:2000})
+    await bg.evaluate(()=>{
+      const dialog=document.createElement('dialog')
+      dialog.innerHTML='<button id="confirm">Confirm</button>'
+      dialog.querySelector('button').onclick=()=>dialog.close()
+      document.body.append(dialog)
+      dialog.showModal()
+    })
+    const confirm=bg.locator('#confirm')
+    const target=await confirm.boundingBox()
+    await bg.mouse.click(target.x+target.width/2,target.y+target.height/2)
+    assert.ok(await confirm.isVisible(),'A modal confirmation must not receive the takeover click')
+    await waitGroup('Awaiting return 1','orange')
+    await confirm.click({timeout:2500})
+    await clickBar(bg,'Give control back','You’re in control')
+    await waitGroup('▶ TabTiller · 1','purple')
+    await banner.waitFor({state:'detached',timeout:3000})
+    console.log('PASS takeover protects modal dialog controls')
+
+    await bg.bringToFront()
+    await clickBar(bg,'Take over',working)
     await waitGroup('Awaiting return 1','orange')
     assert.deepEqual(status().takenOver,[next.tabId])
     assert.throws(()=>cmd('fill','#copy','overwrite'),/taken over/i)
@@ -413,7 +492,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
     // The page bar and a filtered side panel must agree after both transitions.
     await page.getByRole('button',{name:'Running 1'}).click()
     await bg.bringToFront()
-    await clickBar(bg,'Take over','Running')
+    await clickBar(bg,'Take over',working)
     await giveBack.waitFor({timeout:3000})
     assert.match(await page.locator('nav [aria-pressed=true]').innerText(),/Yours/)
     await clickBar(bg,'Give control back','You’re in control')
@@ -424,10 +503,14 @@ const cli = (...args) => from(other,'.agent-b',...args)
     console.log('PASS side panel follows explicit takeover and return from the page')
 
     // A pause/reconnect and panel reload cannot restart a manually held tab.
-    await page.evaluate(()=>chrome.storage.local.set({overlay:false}))
-    await page.getByRole('button',{name:'Running 1'}).click()
     await bg.bringToFront()
+    await banner.waitFor({timeout:3000})
+    await page.evaluate(()=>chrome.storage.local.set({overlay:false}))
+    await banner.waitFor({state:'detached',timeout:3000})
+    await bg.locator('#apply').click({timeout:2000})
+    assert.equal(await count(),'3')
     assert.deepEqual(status().takenOver,[])
+    await page.getByRole('button',{name:'Running 1'}).evaluate(b=>b.click())
     await button('Take over').evaluate(b=>b.click())
     await waitGroup('Awaiting return 1','orange')
     await giveBack.waitFor({timeout:3000})
@@ -486,7 +569,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
     mark('start',key)
     mark('start',second.tabId)
     await bg.bringToFront()
-    await clickBar(bg,'Take over','Running')
+    await clickBar(bg,'Take over',working)
     await page.bringToFront()
     await waitRunning(false)
     assert.deepEqual(status().running,[second.tabId])
@@ -501,7 +584,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
     assert.match(await title(),/Awaiting return 1/)
     mark('start',extra.tabId)
     await sw.evaluate(id=>chrome.tabs.update(id,{active:true}),extra.tabId)
-    await clickBar(ctx.pages().find(p=>p.url().endsWith('/extra-held')), 'Take over','Running')
+    await clickBar(ctx.pages().find(p=>p.url().endsWith('/extra-held')), 'Take over',working)
     await waitGroup('Awaiting return 2','orange')
     await page.bringToFront()
     await sw.evaluate(id=>chrome.tabs.remove(id),extra.tabId)
@@ -531,7 +614,7 @@ const cli = (...args) => from(other,'.agent-b',...args)
     await last.bringToFront()
     await last.locator('html > div[role="status"]').waitFor({timeout:3000})
     await last.reload()
-    await clickBar(last,'Take over','Running')
+    await clickBar(last,'Take over',working)
     await waitGroup('Awaiting return 1','orange')
     await last.locator('html > div[role="status"]').waitFor({timeout:3000})
     await last.reload()
@@ -553,6 +636,43 @@ const cli = (...args) => from(other,'.agent-b',...args)
     assert.deepEqual(status().running,[other.tabId])
     assert.deepEqual(status().takenOver,[])
     console.log('PASS cancellation removes the live toolbar only for the affected tab')
+    const finalTab=ctx.pages().find(p=>p.url().endsWith('/other'))
+    await finalTab.evaluate(()=>{
+      const done=document.createElement('button')
+      done.id='after-finish'
+      done.style.cssText='position:fixed;top:160px;left:100px'
+      done.textContent='Continue'
+      done.onclick=()=>done.textContent='Clicked'
+      document.body.append(done)
+    })
+    // A slow renderer can apply an injection even after the worker timed out.
+    // Deliver that stale frame after finish and check it cannot take over the UI.
+    await sw.evaluate(id=>{
+      const execute=chrome.scripting.executeScript
+      globalThis.frameRequested=new Promise(resolve=>{
+        chrome.scripting.executeScript=options=>{
+          if (options.target.tabId!==id || options.func.name!=='renderTaskOverlay') return execute(options)
+          chrome.scripting.executeScript=execute
+          resolve()
+          return new Promise(complete=>{
+            globalThis.deliverFrame=async()=>complete(await execute(options))
+          })
+        }
+      })
+    },other.tabId)
+    await finalTab.bringToFront()
+    const finishNotice=finalTab.locator('html > div[role="status"]')
+    await sw.evaluate(()=>Promise.race([globalThis.frameRequested,new Promise((_,reject)=>
+      setTimeout(()=>reject(Error('No frame injection requested.')),3000))]))
+    assert.equal(mark('finish',other.tabId).overlay,true)
+    await sw.evaluate(()=>globalThis.deliverFrame())
+    const afterFinish=finalTab.locator('#after-finish')
+    await afterFinish.click({timeout:2000})
+    assert.equal(await afterFinish.innerText(),'Clicked')
+    await clickBar(finalTab,'Dismiss','TabTiller finished')
+    await finishNotice.waitFor({state:'detached',timeout:1500})
+    assert.deepEqual(status().running,[])
+    console.log('PASS foreground finish replaces the frame with a dismissible, non-blocking confirmation')
   }else throw Error('Native host not connected')
  } finally {await ctx.close();install('uninstall');assert.ok(!fs.existsSync(path.join(home,'.local/bin/tabtiller')))}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>fs.rmSync(home,{recursive:true,force:true}))
